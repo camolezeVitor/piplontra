@@ -5,13 +5,15 @@ import { LootEntry } from "@shared/models/loot";
 import { Player } from "@shared/models/player";
 import { Quest } from "@shared/models/quest";
 import { Recipe } from "@shared/models/recipe";
+import { Trade } from "@shared/models/trade";
+import { CombatConfig, createCombatConfig } from "@shared/models/combat";
 import { Turn, createTurn } from "@shared/models/turn";
 import { Credentials, PublicUser, Snapshot, SyncKey } from "@shared/models/user";
 import { Socket, io } from "socket.io-client";
 
 type Ack = { ok: true; data?: unknown } | { ok: false; error: string };
 
-const SYNC_KEYS: SyncKey[] = ['users', 'items', 'quests', 'recipes', 'players', 'loot', 'map', 'turn'];
+const SYNC_KEYS: SyncKey[] = ['users', 'items', 'quests', 'recipes', 'players', 'loot', 'map', 'turn', 'trades', 'combat'];
 
 /**
  * Espelho do estado do servidor (ver `server/`). Os signals daqui são a ÚNICA
@@ -28,6 +30,8 @@ export class RealtimeService {
     readonly recipes = signal<Recipe[]>([]);
     readonly players = signal<Player[]>([]);
     readonly loot = signal<LootEntry[]>([]);
+    readonly trades = signal<Trade[]>([]);
+    readonly combat = signal<CombatConfig>(createCombatConfig());
     readonly map = signal<GameMap>(createEmptyGameMap());
     readonly turn = signal<Turn>(createTurn());
 
@@ -125,6 +129,8 @@ export class RealtimeService {
             case 'recipes': this.recipes.set(value as Recipe[]); break;
             case 'players': this.players.set(value as Player[]); break;
             case 'loot': this.loot.set(value as LootEntry[]); break;
+            case 'combat': this.combat.set({ ...createCombatConfig(), ...(value as CombatConfig | undefined) }); break;
+            case 'trades': this.trades.set((value as Trade[] | undefined) ?? []); break;
             case 'map': this.map.set({ ...createEmptyGameMap(), ...(value as GameMap) }); break;
             case 'turn': this.turn.set({ ...createTurn(), ...(value as Turn) }); break;
         }

@@ -288,12 +288,38 @@ export interface RecipeIngredient {
     quantity: number;
 }
 
+/** Categoria da receita — separa a lista de CRAFTING em abas. */
+export type RecipeCategory = 'ammo' | 'aid' | 'food' | 'mod' | 'weapon' | 'apparel' | 'other';
+
+export const RECIPE_CATEGORIES: { value: RecipeCategory; label: string }[] = [
+    { value: 'ammo', label: 'MUNIÇÃO' },
+    { value: 'aid', label: 'AJUDA' },
+    { value: 'food', label: 'COMIDA' },
+    { value: 'mod', label: 'MODS' },
+    { value: 'weapon', label: 'ARMAS' },
+    { value: 'apparel', label: 'VESTUÁRIO' },
+    { value: 'other', label: 'OUTROS' },
+];
+
 export interface Recipe {
     id: string;
     label: string;
     icon: string;
+    /** Ausente em receitas antigas — o servidor deduz no boot (ver `inferRecipeCategory`). */
+    category?: RecipeCategory;
     inputs: RecipeIngredient[];
     outputs: RecipeIngredient[];
+}
+
+/** Deduz a categoria pelo prefixo do id (`ammo-`, `food-`...) ou pela categoria do primeiro produto. */
+export function inferRecipeCategory(recipe: Recipe, items: Item[]): RecipeCategory {
+    const prefix = recipe.id.split('-')[0];
+    if (RECIPE_CATEGORIES.some(c => c.value === prefix)) return prefix as RecipeCategory;
+    const output = items.find(i => i.label === recipe.outputs[0]?.itemLabel);
+    if (!output) return 'other';
+    if (output.category === 'aid' && /comida|food|fruta|vegetal|grão|cogumelo/i.test(output.effect ?? '')) return 'food';
+    if (['ammo', 'aid', 'mod', 'weapon', 'apparel'].includes(output.category)) return output.category as RecipeCategory;
+    return 'other';
 }
 
 /** Receitas de crafting — consomem sucata/munição/ajuda do catálogo pra produzir outros itens. */
@@ -375,6 +401,47 @@ export const RECIPES: Recipe[] = [
         inputs: [{ itemLabel: 'Aluminum Can', quantity: 2 }, { itemLabel: 'Adjustable Wrench', quantity: 1 }],
         outputs: [{ itemLabel: 'Large Magazine', quantity: 1 }],
     },
+    // ---- comida ----
+    {
+        id: 'food-boiled-water',
+        label: 'ÁGUA FERVIDA',
+        icon: 'fa-solid fa-droplet',
+        category: 'food',
+        inputs: [{ itemLabel: 'Dirty Water', quantity: 1 }],
+        outputs: [{ itemLabel: 'Boiled Water', quantity: 1 }],
+    },
+    {
+        id: 'food-radstag-stew',
+        label: 'ENSOPADO DE RADSTAG',
+        icon: 'fa-solid fa-bowl-food',
+        category: 'food',
+        inputs: [{ itemLabel: 'Tato', quantity: 1 }, { itemLabel: 'Carrot', quantity: 1 }, { itemLabel: 'Boiled Water', quantity: 1 }],
+        outputs: [{ itemLabel: 'Radstag Stew', quantity: 1 }],
+    },
+    {
+        id: 'food-mirelurk-cake',
+        label: 'BOLO DE MIRELURK',
+        icon: 'fa-solid fa-cake-candles',
+        category: 'food',
+        inputs: [{ itemLabel: 'Razorgrain', quantity: 2 }, { itemLabel: 'Mutfruit', quantity: 1 }],
+        outputs: [{ itemLabel: 'Mirelurk Cake', quantity: 1 }],
+    },
+    {
+        id: 'food-gecko-kebab',
+        label: 'ESPETINHO DE GECKO',
+        icon: 'fa-solid fa-drumstick-bite',
+        category: 'food',
+        inputs: [{ itemLabel: 'Radroach Meat', quantity: 2 }, { itemLabel: 'Cave Fungus', quantity: 1 }],
+        outputs: [{ itemLabel: 'Gecko Kebab', quantity: 1 }],
+    },
+    {
+        id: 'food-iguana-stick',
+        label: 'IGUANA NO ESPETO',
+        icon: 'fa-solid fa-drumstick-bite',
+        category: 'food',
+        inputs: [{ itemLabel: 'Squirrel Bits', quantity: 2 }, { itemLabel: 'Tato', quantity: 1 }],
+        outputs: [{ itemLabel: 'Iguana on a Stick', quantity: 1 }],
+    },
 ];
 
 // ---- game-map.ts ----
@@ -448,6 +515,14 @@ export interface MapObject {
     difficultyStars?: number;
     /** Transferido pro `LootService` quando o inimigo morre (hp chega a 0). */
     loot?: EnemyLootEntry[];
+    /** Combate por turno: dano base do ataque do inimigo (ausente = `ENEMY_DEFAULT_ATTACK.damage`). */
+    attackDamage?: number;
+    /** Alcance do ataque, em tiles (mesma regra de `weaponPatternCells`). */
+    attackRange?: number;
+    /** Forma do alcance — corpo a corpo (`melee`/`unarmed`) rola com Força, o resto com Percepção. */
+    attackType?: WeaponType;
+    /** AP por turno desse inimigo (ausente = `CombatConfig.enemyAp`). */
+    maxAp?: number;
 
     // type === 'player'
     /** Id do `Player` (PlayersService) que esse objeto representa no mapa. */
@@ -574,6 +649,8 @@ export interface Player {
     special: Special;
     /** Rank atual de cada perk escolhido (chave = `PerkDef.id`); ausente = rank 0. */
     perkRanks: Record<string, number>;
+    /** Fora da sessão (faltou, saiu da mesa): pula nos turnos e aparece esmaecido. Ausente = ativo. */
+    inactive?: boolean;
 }
 
 /** XP necessário pra sair do `level` atual pro próximo — curva simples, crescente por nível. */
@@ -608,6 +685,29 @@ export function createPlayer(partial: Partial<Player> = {}): Player {
     };
 }
 
+// ---- trade.ts ----
+
+/** Um lado da troca: itens (do inventário de quem dá) + tampas. */
+export interface TradeSide {
+    items: PlayerInventoryEntry[];
+    coins: number;
+}
+
+/**
+ * Proposta de troca entre dois jogadores, pendente até o destinatário aceitar
+ * (troca atômica, revalidada na hora) ou alguém recusar/cancelar (some da lista).
+ */
+export interface Trade {
+    id: string;
+    fromPlayerId: string;
+    toPlayerId: string;
+    /** O que `fromPlayerId` dá. */
+    offer: TradeSide;
+    /** O que `fromPlayerId` pede de `toPlayerId`. */
+    request: TradeSide;
+    createdAt: number;
+}
+
 // ---- servidor ----
 
 export interface User {
@@ -625,15 +725,124 @@ export interface User {
 
 export type PublicUser = Omit<User, 'password'>;
 
-/** Turno de combate. `playerId` null = turnos desligados (exploração: todo mundo age livre). */
+// ---- combate por turno ----
+
+export type BodyPart = 'head' | 'body' | 'leg' | 'arm';
+
+export const BODY_PARTS: { value: BodyPart; label: string }[] = [
+    { value: 'head', label: 'CABEÇA' },
+    { value: 'body', label: 'CORPO' },
+    { value: 'leg', label: 'PERNA' },
+    { value: 'arm', label: 'BRAÇO' },
+];
+
+export interface GridPoint {
+    x: number;
+    y: number;
+}
+
+/**
+ * Um passo do plano do turno, executado em ordem ao apertar EXECUTAR.
+ * - move: anda célula a célula (cada uma vizinha da anterior, 8 direções).
+ * - attack: ataca um token (inimigo, ou player na vez de um inimigo) — pausa pro D20.
+ * - aim: deixa um quadrado na mira (overwatch) até o próximo turno do ator.
+ * - equip / aid: troca de arma / usa um item de AJUDA (só jogadores).
+ */
+export type PlanStep =
+    | { kind: 'move'; path: GridPoint[] }
+    | { kind: 'attack'; targetId: string; bodyPart: BodyPart }
+    | { kind: 'aim'; x: number; y: number }
+    | { kind: 'equip'; itemId: string | null }
+    | { kind: 'aid'; itemId: string };
+
+export type PlanStepKind = PlanStep['kind'];
+
+/** Quadrado na mira: se um oponente entrar nele, toma o ataque de `tokenId` na hora, com multiplicador. */
+export interface Overwatch {
+    id: string;
+    /** Objeto do mapa de quem está mirando (token do player ou o inimigo). */
+    tokenId: string;
+    x: number;
+    y: number;
+}
+
+/** Ataque esperando o D20 (dado físico): quem rola digita o valor, o servidor resolve. */
+export interface PendingRoll {
+    id: string;
+    attackerTokenId: string;
+    targetTokenId: string;
+    attackerLabel: string;
+    targetLabel: string;
+    bodyPart: BodyPart;
+    action: 'shoot' | 'hit';
+    /** Usuário que rola: dono do player atacante; null = o Mestre (ataque de inimigo). */
+    rollerUserId: string | null;
+    weaponLabel: string;
+    baseDamage: number;
+    /** O que o resultado (D20 + modificadores) precisa alcançar — só exibição, o servidor recalcula. */
+    required: number;
+}
+
+export interface CombatConfig {
+    /** AP gasto por passo (`move` é por quadrado). */
+    costs: Record<PlanStepKind, number>;
+    /** Multiplicador de dano de um tiro de overwatch (MIRAR). */
+    aimMultiplier: number;
+    /** AP por turno de inimigo sem `maxAp` próprio. */
+    enemyAp: number;
+}
+
+export function createCombatConfig(): CombatConfig {
+    return { costs: { move: 10, attack: 50, aim: 40, equip: 20, aid: 30 }, aimMultiplier: 1.5, enemyAp: 100 };
+}
+
+/** Ataque padrão de inimigo sem campos de ataque definidos. */
+export const ENEMY_DEFAULT_ATTACK = { damage: 10, range: 1, type: 'melee' as WeaponType };
+
+/**
+ * Turno de combate. Sem ninguém na vez (`playerId` e `enemyId` null) = exploração.
+ * Na vez de um player, `playerId`; na de um inimigo (o Mestre joga), `enemyId` (id do objeto no mapa).
+ */
 export interface Turn {
     playerId: string | null;
-    /** Rodada atual — sobe quando o "próximo turno" volta pro primeiro da lista. */
+    enemyId: string | null;
+    /** Rodada atual — sobe quando o "próximo turno" volta pro primeiro da ordem. */
     round: number;
+    /** AP do inimigo da vez (o plano não pode custar mais que isso). Players usam o próprio `Player.ap`. */
+    ap: number;
+    /** Plano em montagem — todo mundo vê (setas no mapa). */
+    plan: PlanStep[];
+    /** Passos que faltam executar (EXECUTAR em andamento, pausado num D20). */
+    queue: PlanStep[];
+    /** Ataque esperando o D20. */
+    pending: PendingRoll | null;
+    /** Quadrados na mira, de qualquer ator — valem até o próximo turno de quem mirou. */
+    overwatch: Overwatch[];
 }
 
 export function createTurn(): Turn {
-    return { playerId: null, round: 1 };
+    return { playerId: null, enemyId: null, round: 1, ap: 0, plan: [], queue: [], pending: null, overwatch: [] };
+}
+
+/** Resultado de um ataque, mandado pra todo mundo (`fx:combat`) pro dialog mostrar. */
+export interface CombatEvent {
+    kind: 'attack' | 'overwatch' | 'info';
+    attackerLabel?: string;
+    targetLabel?: string;
+    weaponLabel?: string;
+    bodyPart?: BodyPart;
+    d20?: number;
+    modifiers?: { label: string; value: number }[];
+    result?: number;
+    required?: number;
+    outcome?: 'hit' | 'miss';
+    critical?: 'success' | 'failure' | null;
+    multiplier?: number;
+    damage?: number;
+    effects?: string[];
+    /** Alvo morreu (inimigo sai do mapa e larga o loot). */
+    killed?: boolean;
+    text?: string;
 }
 
 export interface State {
@@ -645,7 +854,9 @@ export interface State {
     recipes: Recipe[];
     players: Player[];
     loot: LootEntry[];
+    trades: Trade[];
     map: GameMap;
+    combat: CombatConfig;
 }
 
 export function toPublic(user: User): PublicUser {

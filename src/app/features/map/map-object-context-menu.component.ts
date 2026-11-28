@@ -1,7 +1,10 @@
 import { Component, ElementRef, HostListener, OnDestroy, computed, inject, signal } from "@angular/core";
 import { AvailableAudios, AudioService } from "@shared/components/audio/audio.service";
 import { LIGHT_KINDS, MAP_OBJECT_BORDERS, MAP_OBJECT_TYPES, MapObject, MapObjectType } from "@shared/models/game-map";
-import { ITEM_CATEGORIES, Item, ItemCategory } from "@shared/models/item";
+import { ITEM_CATEGORIES, Item, ItemCategory, WEAPON_TYPES } from "@shared/models/item";
+import { ENEMY_DEFAULT_ATTACK } from "@shared/models/combat";
+import { CombatService } from "@shared/services/combat.service";
+import { TurnService } from "@shared/services/turn.service";
 import { Player } from "@shared/models/player";
 import { ArmaSelecionadaUsuarioService } from "@shared/services/arma-selecionada-usuario.service";
 import { BloodEffectService } from "@shared/services/blood-effect.service";
@@ -52,7 +55,14 @@ const STAR_RANGE = [1, 2, 3, 4, 5];
         >
             <label class="flex flex-col gap-1">
                 <span class="opacity-80">LABEL</span>
-                <input class="field" type="text" [value]="object.label" (input)="patch({ label: $any($event.target).value })" />
+                <input
+                    class="field"
+                    type="text"
+                    [value]="object.label"
+                    [placeholder]="linkedPlayer(object)?.label ?? ''"
+                    [title]="object.type === 'player' ? 'Vazio = usa o nome do jogador vinculado' : ''"
+                    (input)="patch({ label: $any($event.target).value })"
+                />
             </label>
 
             <label class="flex flex-col gap-1">
@@ -99,6 +109,35 @@ const STAR_RANGE = [1, 2, 3, 4, 5];
                         <span class="opacity-80">HP MÁXIMO</span>
                         <input class="field" type="number" min="1" [value]="object.maxHp ?? 10" (input)="onMaxHpChange($event)" />
                     </label>
+                </div>
+
+                <div class="flex flex-col gap-1 p-2 border border-red-500/40">
+                    <span class="opacity-60">ATAQUE NO COMBATE POR TURNO</span>
+                    <div class="flex flex-row gap-2">
+                        <label class="flex flex-col gap-1 flex-1">
+                            <span class="opacity-80">DANO</span>
+                            <input class="field" type="number" min="0" [value]="object.attackDamage ?? enemyDefault.damage" (change)="patch({ attackDamage: number($event) })" />
+                        </label>
+                        <label class="flex flex-col gap-1 flex-1">
+                            <span class="opacity-80">ALCANCE</span>
+                            <input class="field" type="number" min="1" [value]="object.attackRange ?? enemyDefault.range" (change)="patch({ attackRange: Math.max(1, number($event)) })" />
+                        </label>
+                        <label class="flex flex-col gap-1 flex-1">
+                            <span class="opacity-80">AP</span>
+                            <input class="field" type="number" min="0" [value]="object.maxAp ?? combatConfig().enemyAp" (change)="patch({ maxAp: number($event) })" />
+                        </label>
+                    </div>
+                    <label class="flex flex-col gap-1">
+                        <span class="opacity-80">TIPO (FORMA DO ALCANCE)</span>
+                        <select class="field" [value]="object.attackType ?? enemyDefault.type" (change)="patch({ attackType: $any($event.target).value })">
+                            @for (w of weaponTypes; track w.value) {
+                                <option [value]="w.value">{{ w.label }}</option>
+                            }
+                        </select>
+                    </label>
+                    @if (turn.active() && !object.hidden) {
+                        <button type="button" class="px-2 py-1 border border-lime-500/60 text-lime-400 cursor-pointer hover:bg-lime-500 hover:text-black" (click)="turn.setEnemyTurn(object.id)">DAR O TURNO PRA ESSE INIMIGO</button>
+                    }
                 </div>
 
                 <label class="flex flex-col gap-1">
@@ -294,6 +333,11 @@ export class MapObjectContextMenuComponent implements OnDestroy {
     protected readonly lightKinds = LIGHT_KINDS;
     protected readonly categories = ITEM_CATEGORIES;
     protected readonly starRange = STAR_RANGE;
+    protected readonly weaponTypes = WEAPON_TYPES;
+    protected readonly enemyDefault = ENEMY_DEFAULT_ATTACK;
+    protected readonly Math = Math;
+    protected readonly turn = inject(TurnService);
+    protected readonly combatConfig = inject(CombatService).config;
 
     protected readonly damageAmount = signal(5);
     protected readonly lootCategory = signal<ItemCategory>('weapon');
@@ -351,7 +395,7 @@ export class MapObjectContextMenuComponent implements OnDestroy {
             this.patch({ type: value, ...ENEMY_DEFAULTS });
         } else if (value === 'player' && current?.showWeaponRange === undefined) {
             const playerId = this.players.selected()?.id ?? this.players.players()[0]?.id;
-            this.patch({ type: value, ...PLAYER_DEFAULTS, playerId });
+            this.patch({ type: value, ...PLAYER_DEFAULTS, playerId, label: '' });
         } else {
             this.patch({ type: value });
         }
@@ -407,11 +451,15 @@ export class MapObjectContextMenuComponent implements OnDestroy {
         return this.players.players().find(p => p.id === object.playerId) ?? null;
     }
 
-    /** Ao trocar o jogador vinculado, já atribui o retrato dele ao objeto automaticamente (se ele tiver um). */
+    /**
+     * Ao trocar o jogador vinculado, já atribui o retrato dele ao objeto (se ele
+     * tiver um) e zera a label — vazia, o token mostra o nome do jogador (auto-label).
+     */
     protected onPlayerLinkChange(playerId: string): void {
         const player = playerId ? this.players.players().find(p => p.id === playerId) : null;
         this.patch({
             playerId: playerId || undefined,
+            label: '',
             ...(player?.image ? { backgroundImage: player.image } : {}),
         });
     }

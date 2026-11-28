@@ -1,5 +1,5 @@
 import * as rules from './rules';
-import { createMapObject } from './models';
+import { createMapObject, createTurn } from './models';
 import { inv, makeState, master, pa, player, userA, userB } from './testing/fixtures';
 
 describe('rules', () => {
@@ -214,12 +214,17 @@ describe('rules', () => {
     });
 
     describe('turnos', () => {
-        const three = () => makeState({ players: [player({ id: 'p1', userId: 'u-a' }), player({ id: 'p2', userId: 'u-b' }), player({ id: 'p3', userId: null })] });
+        const token = (playerId: string) => createMapObject({ id: `tok-${playerId}`, type: 'player', playerId });
+        const three = () => {
+            const s = makeState({ players: [player({ id: 'p1', userId: 'u-a' }), player({ id: 'p2', userId: 'u-b' }), player({ id: 'p3', userId: null })] });
+            s.map.objects = ['p1', 'p2', 'p3'].map(token);
+            return s;
+        };
 
         it('setTurn põe o personagem no turno', () => {
             const s = three();
             rules.setTurn(s, 'p2');
-            expect(s.turn).toEqual({ playerId: 'p2', round: 1 });
+            expect(s.turn).toMatchObject({ playerId: 'p2', round: 1 });
         });
         it('setTurn de personagem inexistente lança JOGADOR NÃO ENCONTRADO', () => {
             expect(() => rules.setTurn(three(), 'zzz')).toThrow('JOGADOR NÃO ENCONTRADO');
@@ -227,7 +232,7 @@ describe('rules', () => {
         it('nextTurn sem turno ativo começa pelo primeiro da lista', () => {
             const s = three();
             rules.nextTurn(s);
-            expect(s.turn).toEqual({ playerId: 'p1', round: 1 });
+            expect(s.turn).toMatchObject({ playerId: 'p1', round: 1 });
         });
         it('nextTurn segue a ordem da lista', () => {
             const s = three();
@@ -239,17 +244,50 @@ describe('rules', () => {
             const s = three();
             rules.setTurn(s, 'p3');
             rules.nextTurn(s);
-            expect(s.turn).toEqual({ playerId: 'p1', round: 2 });
+            expect(s.turn).toMatchObject({ playerId: 'p1', round: 2 });
         });
         it('nextTurn sem personagens lança NINGUÉM PRA JOGAR', () => {
             expect(() => rules.nextTurn(makeState({ players: [] }))).toThrow('NINGUÉM PRA JOGAR');
+        });
+        it('nextTurn pula quem não tem token no tabuleiro', () => {
+            const s = three();
+            s.map.objects = [token('p1'), token('p3')];
+            rules.setTurn(s, 'p1');
+            rules.nextTurn(s);
+            expect(s.turn.playerId).toBe('p3');
+            rules.nextTurn(s);
+            expect(s.turn).toMatchObject({ playerId: 'p1', round: 2 });
+        });
+        it('nextTurn pula jogadores inativos', () => {
+            const s = three();
+            s.players[1].inactive = true;
+            rules.setTurn(s, 'p1');
+            rules.nextTurn(s);
+            expect(s.turn.playerId).toBe('p3');
+        });
+        it('nextTurn segue da posição de quem saiu do tabuleiro', () => {
+            const s = three();
+            rules.setTurn(s, 'p2');
+            s.map.objects = [token('p1'), token('p3')];
+            rules.nextTurn(s);
+            expect(s.turn).toMatchObject({ playerId: 'p3', round: 1 });
+        });
+        it('nextTurn sem ninguém no tabuleiro lança NENHUM JOGADOR NO TABULEIRO.', () => {
+            const s = three();
+            s.map.objects = [];
+            expect(() => rules.nextTurn(s)).toThrow('NENHUM JOGADOR NO TABULEIRO.');
+        });
+        it('setTurn de jogador inativo lança JOGADOR INATIVO.', () => {
+            const s = three();
+            s.players[0].inactive = true;
+            expect(() => rules.setTurn(s, 'p1')).toThrow('JOGADOR INATIVO.');
         });
         it('endTurns desliga os turnos e zera a rodada', () => {
             const s = three();
             rules.setTurn(s, 'p2');
             s.turn.round = 4;
             rules.endTurns(s);
-            expect(s.turn).toEqual({ playerId: null, round: 1 });
+            expect(s.turn).toEqual(createTurn());
         });
         it('removePlayer do personagem no turno desliga os turnos', () => {
             const s = three();
@@ -456,13 +494,106 @@ describe('rules', () => {
             expect(s.loot).toEqual([]);
             expect(inv(s)).toEqual({ 'i-can': 4 });
         });
+        it('claimLoot com quantidade pega só uma parte e deixa o resto', () => {
+            const s = makeState({ loot: [{ id: 'l1', itemId: 'i-can', quantity: 4, source: '' }] });
+            rules.claimLoot(s, 'l1', 'p-a', 1);
+            expect(s.loot[0].quantity).toBe(3);
+            expect(inv(s)).toEqual({ 'i-can': 1 });
+            rules.claimLoot(s, 'l1', 'p-a', 3);
+            expect(s.loot).toEqual([]);
+            expect(inv(s)).toEqual({ 'i-can': 4 });
+        });
+        it('claimLoot com quantidade maior que a pilha lança NÃO TEM TUDO ISSO', () => {
+            const s = makeState({ loot: [{ id: 'l1', itemId: 'i-can', quantity: 2, source: '' }] });
+            expect(() => rules.claimLoot(s, 'l1', 'p-a', 3)).toThrow('NÃO TEM TUDO ISSO');
+            expect(() => rules.claimLoot(s, 'l1', 'p-a', 0)).toThrow('QUANTIDADE INVÁLIDA');
+        });
         it('claimLoot de loot inexistente lança JÁ PEGARAM', () => {
             const s = makeState();
             expect(() => rules.claimLoot(s, 'l1', 'p-a')).toThrow('JÁ PEGARAM');
         });
     });
 
+    describe('trocas', () => {
+        const two = () => makeState({
+            players: [
+                player({ inventory: [{ itemId: 'i-can', quantity: 3 }], coins: 10 }),
+                player({ id: 'p-b', label: 'Bia', userId: 'u-b', inventory: [{ itemId: 'i-stim', quantity: 1 }], coins: 0 }),
+            ],
+        });
+        const propose = (s: ReturnType<typeof two>) => rules.proposeTrade(s, userA(), {
+            fromPlayerId: 'p-a', toPlayerId: 'p-b',
+            offer: { items: [{ itemId: 'i-can', quantity: 2 }], coins: 5 },
+            request: { items: [{ itemId: 'i-stim', quantity: 1 }], coins: 0 },
+        });
+
+        it('proposeTrade guarda a proposta pendente sem mexer nos inventários', () => {
+            const s = two();
+            const trade = propose(s);
+            expect(s.trades).toEqual([trade]);
+            expect(pa(s).inventory).toEqual([{ itemId: 'i-can', quantity: 3 }]);
+        });
+        it('acceptTrade troca os dois lados de uma vez', () => {
+            const s = two();
+            const trade = propose(s);
+            rules.acceptTrade(s, userB(), trade.id);
+            expect(s.trades).toEqual([]);
+            expect(pa(s)).toMatchObject({ coins: 5, inventory: [{ itemId: 'i-can', quantity: 1 }, { itemId: 'i-stim', quantity: 1 }] });
+            expect(pa(s, 'p-b')).toMatchObject({ coins: 5, inventory: [{ itemId: 'i-can', quantity: 2 }] });
+        });
+        it('só o destinatário (ou o mestre) aceita', () => {
+            const s = two();
+            const trade = propose(s);
+            expect(() => rules.acceptTrade(s, userA(), trade.id)).toThrow('ESSE PERSONAGEM NÃO É SEU.');
+            rules.acceptTrade(s, master(), trade.id);
+            expect(s.trades).toEqual([]);
+        });
+        it('acceptTrade revalida: se o proponente não tem mais, nada muda', () => {
+            const s = two();
+            const trade = propose(s);
+            pa(s).inventory = [{ itemId: 'i-can', quantity: 1 }];
+            expect(() => rules.acceptTrade(s, userB(), trade.id)).toThrow('Ana NÃO TEM MAIS O QUE OFERECEU.');
+            expect(pa(s, 'p-b').inventory).toEqual([{ itemId: 'i-stim', quantity: 1 }]);
+            expect(s.trades).toHaveLength(1);
+        });
+        it('proposeTrade recusa oferta que o jogador não tem, troca vazia, consigo mesmo e personagem alheio', () => {
+            const s = two();
+            const side = (coins: number) => ({ items: [], coins });
+            expect(() => rules.proposeTrade(s, userA(), { fromPlayerId: 'p-a', toPlayerId: 'p-b', offer: side(99), request: side(0) }))
+                .toThrow('VOCÊ NÃO TEM O QUE ESTÁ OFERECENDO.');
+            expect(() => rules.proposeTrade(s, userA(), { fromPlayerId: 'p-a', toPlayerId: 'p-b', offer: side(0), request: side(0) }))
+                .toThrow('TROCA VAZIA.');
+            expect(() => rules.proposeTrade(s, userA(), { fromPlayerId: 'p-a', toPlayerId: 'p-a', offer: side(1), request: side(0) }))
+                .toThrow('NÃO DÁ PRA TROCAR CONSIGO MESMO.');
+            expect(() => rules.proposeTrade(s, userB(), { fromPlayerId: 'p-a', toPlayerId: 'p-b', offer: side(1), request: side(0) }))
+                .toThrow('ESSE PERSONAGEM NÃO É SEU.');
+        });
+        it('rejectTrade: qualquer um dos dois lados cancela; terceiros não', () => {
+            const s = two();
+            const trade = propose(s);
+            expect(() => rules.rejectTrade(s, userB({ id: 'u-c' }), trade.id)).toThrow('ESSA TROCA NÃO É SUA.');
+            rules.rejectTrade(s, userB(), trade.id);
+            expect(s.trades).toEqual([]);
+        });
+        it('removePlayer e removeItem apagam as trocas envolvidas', () => {
+            const s = two();
+            propose(s);
+            rules.removeItem(s, 'i-stim');
+            expect(s.trades).toEqual([]);
+            const s2 = two();
+            propose(s2);
+            rules.removePlayer(s2, 'p-b');
+            expect(s2.trades).toEqual([]);
+        });
+    });
+
     describe('mapa', () => {
+        it('clearMap tira objetos e views, mas mantém fundo e nome', () => {
+            const s = makeState();
+            s.map = { ...s.map, name: 'X', backgroundImage: '/a.png', objects: [createMapObject()], views: [{ id: 'v', label: '', points: [], enabled: true }] };
+            rules.clearMap(s);
+            expect(s.map).toMatchObject({ name: 'X', backgroundImage: '/a.png', objects: [], views: [] });
+        });
         const enemy = (o = {}) => createMapObject({ id: 'e1', type: 'enemy', label: 'Raider', hp: 10, maxHp: 10, loot: [{ itemId: 'i-can', quantity: 2 }], ...o });
 
         it('moveObjects atualiza x/y de vários objetos', () => {

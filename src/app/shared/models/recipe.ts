@@ -4,10 +4,24 @@ export interface RecipeIngredient {
     quantity: number;
 }
 
+/** Categoria da receita — separa a lista de CRAFTING em abas (o servidor preenche nas antigas). */
+export type RecipeCategory = 'ammo' | 'aid' | 'food' | 'mod' | 'weapon' | 'apparel' | 'other';
+
+export const RECIPE_CATEGORIES: { value: RecipeCategory; label: string }[] = [
+    { value: 'ammo', label: 'MUNIÇÃO' },
+    { value: 'aid', label: 'AJUDA' },
+    { value: 'food', label: 'COMIDA' },
+    { value: 'mod', label: 'MODS' },
+    { value: 'weapon', label: 'ARMAS' },
+    { value: 'apparel', label: 'VESTUÁRIO' },
+    { value: 'other', label: 'OUTROS' },
+];
+
 export interface Recipe {
     id: string;
     label: string;
     icon: string;
+    category?: RecipeCategory;
     inputs: RecipeIngredient[];
     outputs: RecipeIngredient[];
 }

@@ -27,6 +27,12 @@ export interface WorldClickEvent {
     middleButton: boolean;
 }
 
+/** Clique simples (botão esquerdo, sem modificador e sem arrastar) num ponto do mundo. */
+export interface WorldTapEvent {
+    worldX: number;
+    worldY: number;
+}
+
 /** Emitido ao soltar um Shift+arrastar — retângulo de seleção, em coordenadas de mundo. */
 export interface RectSelectEvent {
     worldX1: number;
@@ -44,6 +50,8 @@ interface RulerTick {
 }
 
 const RULER_SIZE = 16;
+/** Quanto o ponteiro pode andar (px de tela) e ainda contar como clique, não pan. */
+const TAP_SLOP = 4;
 /** Espaçamento mínimo entre rótulos, em px de tela, antes de pular células. */
 const MIN_LABEL_SPACING = 24;
 
@@ -138,6 +146,8 @@ export class PanZoomViewportComponent {
     readonly worldClick = output<WorldClickEvent>();
     /** Soltar um Shift+arrastar sobre o vazio — retângulo de seleção. */
     readonly rectSelect = output<RectSelectEvent>();
+    /** Clique sem arrastar (até `TAP_SLOP` px) — usado pelo planejamento do turno de combate. */
+    readonly worldTap = output<WorldTapEvent>();
 
     /** Retângulo de seleção em andamento, em px de TELA (pra desenhar o overlay). */
     readonly selectionRect = signal<{ x: number; y: number; w: number; h: number } | null>(null);
@@ -325,7 +335,15 @@ export class PanZoomViewportComponent {
         }
 
         if (!this.drag || this.drag.pointerId !== event.pointerId) return;
+        const moved = Math.hypot(event.clientX - this.drag.clientX, event.clientY - this.drag.clientY);
         this.drag = null;
         this.dragging.set(false);
+        if (event.type === 'pointerup' && moved <= TAP_SLOP) {
+            const rect = this.host.getBoundingClientRect();
+            this.worldTap.emit({
+                worldX: (event.clientX - rect.left - this.offsetX()) / this.scale(),
+                worldY: (event.clientY - rect.top - this.offsetY()) / this.scale(),
+            });
+        }
     }
 }

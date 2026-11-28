@@ -1,7 +1,7 @@
 import { Component, computed, inject, signal } from "@angular/core";
 import { ListComponent, ListItemComponent } from "@shared/components/list";
 import { CardComponent } from "@shared/components/card/card.component";
-import { Recipe } from "@shared/models/recipe";
+import { RECIPE_CATEGORIES, Recipe, RecipeCategory } from "@shared/models/recipe";
 import { AdminService } from "@shared/services/admin.service";
 import { ItemsService } from "@shared/services/items.service";
 import { PlayersService } from "@shared/services/players.service";
@@ -12,9 +12,19 @@ import { RecipesService } from "@shared/services/recipes.service";
     selector: "pip-crafting",
     template: `
     <div class="flex flex-row h-full py-6 overflow-auto">
-        <div class="flex flex-col gap-1 w-2/5! overflow-auto">
+        <div class="flex flex-col gap-2 w-2/5! overflow-auto">
+            <div class="flex flex-row flex-wrap gap-1 text-xs">
+                @for (cat of categories(); track cat.value) {
+                    <button
+                        type="button"
+                        class="px-1.5 py-0.5 border cursor-pointer"
+                        [class]="category() === cat.value ? 'bg-white text-black border-white' : 'border-white/40 hover:bg-white/20'"
+                        (click)="setCategory(cat.value)"
+                    >{{ cat.label }} ({{ cat.count }})</button>
+                }
+            </div>
             <pip-list class="flex flex-col gap-1 w-full overflow-auto">
-                @for (recipe of recipes(); track recipe.id) {
+                @for (recipe of filtered(); track recipe.id) {
                     <pip-list-item
                         [isActive]="isSelected(recipe)"
                         class="flex flex-row justify-between items-center gap-2"
@@ -93,6 +103,27 @@ export class CraftingComponent {
     protected readonly recipes = this.recipesService.recipes;
     protected readonly selectedId = signal<string | null>(null);
     protected readonly selected = computed(() => this.recipes().find(r => r.id === this.selectedId()) ?? null);
+
+    /** Aba de categoria ('all' = todas). Só aparecem as categorias que têm receita. */
+    protected readonly category = signal<RecipeCategory | 'all'>('all');
+    protected readonly categories = computed(() => {
+        const recipes = this.recipes();
+        const tabs = RECIPE_CATEGORIES
+            .map(c => ({ ...c, count: recipes.filter(r => (r.category ?? 'other') === c.value).length }))
+            .filter(c => c.count > 0);
+        return [{ value: 'all' as const, label: 'TODAS', count: recipes.length }, ...tabs];
+    });
+    protected readonly filtered = computed(() => {
+        const category = this.category();
+        const recipes = this.recipes();
+        return category === 'all' ? recipes : recipes.filter(r => (r.category ?? 'other') === category);
+    });
+
+    protected setCategory(category: RecipeCategory | 'all'): void {
+        this.category.set(category);
+        const first = this.filtered()[0];
+        if (first && !this.filtered().some(r => r.id === this.selectedId())) this.selectedId.set(first.id);
+    }
     private readonly me = computed(() => this.playersService.selected());
 
     constructor() {

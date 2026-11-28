@@ -42,6 +42,10 @@ import { RealtimeService } from "@shared/services/realtime.service";
                             <span class="opacity-60">/</span>
                             <input class="bg-transparent outline-none w-14" type="number" [value]="player.maxAp" (change)="patch(player.id, { maxAp: number($event) })" />
                         </label>
+                        <label class="field flex items-center gap-1 cursor-pointer" title="Inativo: fora da sessão, pula nos turnos">
+                            <input type="checkbox" [checked]="!player.inactive" (change)="patch(player.id, { inactive: !$any($event.target).checked })" />
+                            <span class="opacity-60">ATIVO</span>
+                        </label>
                         <label class="field flex items-center gap-1 min-w-0">
                             <span class="opacity-60">DONO</span>
                             <select class="bg-transparent outline-none min-w-0" (change)="patch(player.id, { userId: text($event) || null })">

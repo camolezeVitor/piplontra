@@ -63,6 +63,7 @@ describe('commands', () => {
     describe('turnos', () => {
         const inTurn = (playerId: string | null) => {
             const s = makeState({ players: [player(), player({ id: 'p-b', userId: 'u-b' })] });
+            s.map.objects = ['p-a', 'p-b'].map(id => createMapObject({ id: `tok-${id}`, type: 'player', playerId: id }));
             s.turn.playerId = playerId;
             return s;
         };
@@ -101,18 +102,34 @@ describe('commands', () => {
             expect(execute(s, userA(), 'turn:next', {}).ack.ok).toBe(true);
             expect(s.turn.playerId).toBe('p-b');
             expect(execute(s, master(), 'turn:next', {}).ack.ok).toBe(true);
-            expect(s.turn).toEqual({ playerId: 'p-a', round: 2 });
+            expect(s.turn).toMatchObject({ playerId: 'p-a', round: 2 });
         });
         it('turn:next sem turno ativo é só do mestre', () => {
             expect(execute(inTurn(null), userA(), 'turn:next', {}).ack).toEqual({ ok: false, error: 'SÓ O MESTRE.' });
         });
-        it('map:moveOwn: dono move o próprio token no turno dele; fora do turno não', () => {
+        it('map:moveOwn sem turno ativo: só o mestre move', () => {
+            const s = inTurn(null);
+            expect(execute(s, userA(), 'map:moveOwn', { playerId: 'p-a', objectId: 'tok-p-a', x: 3, y: 3 }).ack).toEqual({ ok: false, error: 'NÃO É O SEU TURNO.' });
+            expect(execute(s, master(), 'map:moveOwn', { playerId: 'p-a', objectId: 'tok-p-a', x: 3, y: 3 }).ack.ok).toBe(true);
+        });
+        it('trocas não dependem do turno', () => {
+            const s = inTurn('p-b');
+            pa(s).coins = 5;
+            const out = execute(s, userA(), 'trades:propose', { trade: { fromPlayerId: 'p-a', toPlayerId: 'p-b', offer: { items: [], coins: 5 }, request: { items: [], coins: 0 } } });
+            expect(out.ack.ok).toBe(true);
+            expect(out.sync).toEqual(['trades']);
+        });
+        it('map:moveOwn no combate: o jogador não arrasta (planeja o movimento); o mestre arrasta', () => {
             const s = inTurn('p-a');
-            s.map.objects = [createMapObject({ id: 'tok', type: 'player', playerId: 'p-a' })];
-            expect(execute(s, userA(), 'map:moveOwn', { playerId: 'p-a', objectId: 'tok', x: 3, y: 3 }).ack.ok).toBe(true);
-            s.turn.playerId = 'p-b';
-            expect(execute(s, userA(), 'map:moveOwn', { playerId: 'p-a', objectId: 'tok', x: 9, y: 9 }).ack).toEqual({ ok: false, error: 'NÃO É O SEU TURNO.' });
+            expect(execute(s, userA(), 'map:moveOwn', { playerId: 'p-a', objectId: 'tok-p-a', x: 3, y: 3 }).ack).toEqual({ ok: false, error: 'NO COMBATE, PLANEJE O MOVIMENTO.' });
+            expect(execute(s, master(), 'map:moveOwn', { playerId: 'p-a', objectId: 'tok-p-a', x: 3, y: 3 }).ack.ok).toBe(true);
             expect(s.map.objects[0]).toMatchObject({ x: 3, y: 3 });
+        });
+        it('na vez de um inimigo o jogador não age', () => {
+            const s = inTurn(null);
+            s.map.objects.push(createMapObject({ id: 'raider', type: 'enemy', hp: 10, maxHp: 10 }));
+            s.turn.enemyId = 'raider';
+            expect(execute(s, userA(), 'players:equipWeapon', { playerId: 'p-a', itemId: 'i-pistol' }).ack).toEqual({ ok: false, error: 'NÃO É O SEU TURNO.' });
         });
     });
 
@@ -198,7 +215,7 @@ describe('commands', () => {
     const SYNC: [string, SyncKey[]][] = [
         ['items:add', ['items']],
         ['items:update', ['items', 'recipes']],
-        ['items:remove', ['items', 'players', 'loot', 'map']],
+        ['items:remove', ['items', 'players', 'loot', 'map', 'trades']],
         ['recipes:add', ['recipes']],
         ['recipes:update', ['recipes']],
         ['recipes:remove', ['recipes']],
@@ -207,7 +224,7 @@ describe('commands', () => {
         ['quests:remove', ['quests']],
         ['players:add', ['players']],
         ['players:update', ['players']],
-        ['players:remove', ['players', 'quests', 'turn']],
+        ['players:remove', ['players', 'quests', 'turn', 'trades']],
         ['players:damage', ['players']],
         ['players:spendAp', ['players']],
         ['players:adjustRads', ['players']],
@@ -237,6 +254,9 @@ describe('commands', () => {
         ['loot:addBatch', ['loot']],
         ['loot:remove', ['loot']],
         ['loot:claim', ['loot', 'players']],
+        ['trades:propose', ['trades']],
+        ['trades:accept', ['trades', 'players']],
+        ['trades:reject', ['trades']],
         ['map:setName', ['map']],
         ['map:setAmbientLight', ['map']],
         ['map:toggleEffect', ['map']],
@@ -245,6 +265,7 @@ describe('commands', () => {
         ['map:updateObject', ['map']],
         ['map:moveObjects', ['map']],
         ['map:removeObjects', ['map']],
+        ['map:clear', ['map']],
         ['map:addView', ['map']],
         ['map:updateView', ['map']],
         ['map:removeView', ['map']],
@@ -252,11 +273,16 @@ describe('commands', () => {
         ['map:damageObject', ['map', 'loot']],
         ['map:pulse', []],
         ['map:moveOwn', ['map']],
-        ['turn:set', ['turn']],
-        ['turn:next', ['turn']],
+        ['turn:set', ['turn', 'players']],
+        ['turn:setEnemy', ['turn']],
+        ['turn:next', ['turn', 'players']],
+        ['combat:setPlan', ['turn']],
+        ['combat:execute', ['turn', 'map', 'players', 'loot']],
+        ['combat:roll', ['turn', 'map', 'players', 'loot']],
+        ['combat:setConfig', ['combat']],
         ['turn:end', ['turn']],
         ['me:update', ['users']],
-        ['admin:importLegacy', ['items', 'quests', 'recipes', 'players', 'loot', 'map']],
+        ['admin:importLegacy', ['items', 'quests', 'recipes', 'players', 'loot', 'map', 'trades']],
     ];
 
     it.each(SYNC)('%s sincroniza %p', (type, keys) => {

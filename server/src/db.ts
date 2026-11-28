@@ -1,8 +1,8 @@
 /** O "banco": o estado inteiro em memória, gravado em `db.json` com debounce e escrita atômica. */
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
 import { join } from 'path';
-import { Item, State, createTurn } from './models';
-import { normalizeMap, normalizePlayer, normalizeQuest } from './rules';
+import { Item, RECIPES, Recipe, State, createTurn, inferRecipeCategory } from './models';
+import { normalizeCombat, normalizeMap, normalizePlayer, normalizeQuest } from './rules';
 import { seedItems, seedQuests, seedRecipes } from './seed';
 
 export interface DbOptions {
@@ -35,7 +35,7 @@ export class Db {
             this.state = this.normalize(JSON.parse(readFileSync(this.file, 'utf8')));
         } else {
             this.state = {
-                version: 1, turn: createTurn(), users: [], players: [], loot: [],
+                version: 1, turn: createTurn(), users: [], players: [], loot: [], trades: [], combat: normalizeCombat(undefined),
                 items: seedItems(), quests: seedQuests(), recipes: seedRecipes(),
                 map: normalizeMap(undefined),
             };
@@ -72,16 +72,26 @@ export class Db {
             const { id: _id, ...seedFields } = seed;
             return { ...seedFields, ...item };
         };
+        const items = (raw.items ?? []).map(backfill);
+        let recipes: Recipe[] = raw.recipes ?? [];
+        // Bancos de antes das receitas de comida ganham as padrão (se ainda não há nenhuma `food-*`).
+        // Lista vazia = o Mestre apagou tudo de propósito: não repovoa.
+        if (recipes.length && !recipes.some(r => r.id.startsWith('food-'))) {
+            recipes = [...recipes, ...structuredClone(RECIPES.filter(r => r.id.startsWith('food-')))];
+        }
+        recipes = recipes.map(r => r.category ? r : { ...r, category: inferRecipeCategory(r, items) });
         return {
             version: 1,
             turn: { ...createTurn(), ...(raw.turn ?? {}) },
             users: raw.users ?? [],
-            items: (raw.items ?? []).map(backfill),
+            items,
             quests: (raw.quests ?? []).map(normalizeQuest),
-            recipes: raw.recipes ?? [],
+            recipes,
             players: (raw.players ?? []).map(normalizePlayer),
             loot: raw.loot ?? [],
+            trades: raw.trades ?? [],
             map: normalizeMap(raw.map),
+            combat: normalizeCombat(raw.combat),
         };
     }
 }

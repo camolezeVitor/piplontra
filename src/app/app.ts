@@ -1,3 +1,4 @@
+import { CombatRollDialogComponent } from "./features/combat/combat-roll-dialog.component";
 import { Component, inject, signal } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 import { TabsComponent, TabsNavComponent, TabsNavItemComponent, TabsContentComponent, TabsContentItemComponent } from "@shared/components/tabs";
@@ -38,6 +39,7 @@ import { PlayersService } from '@shared/services/players.service';
       </div>
     } @else {
       <pip-combat-calculator-dialog />
+      <pip-combat-roll-dialog />
       @if (!rt.connected()) {
         <p class="fixed top-2 z-50 px-2 py-1 text-xs bg-red-500 text-black">SEM CONEXÃO — RECONECTANDO...</p>
       } @else if (rt.error(); as error) {
@@ -80,7 +82,7 @@ import { PlayersService } from '@shared/services/players.service';
     }
   </div>
   `,
-  imports: [RouterOutlet, TabsComponent, TabsNavComponent, TabsNavItemComponent, TabsContentComponent, TabsContentItemComponent, AudioComponent, StatsComponent, InvComponent, CraftingComponent, DataComponent, PlayersPannelComponent, ColorFilterComponent, MapComponent, MapMasterPanelComponent, CombatCalculatorDialogComponent, LoginComponent, ChooseCharacterComponent],
+  imports: [RouterOutlet, TabsComponent, TabsNavComponent, TabsNavItemComponent, TabsContentComponent, TabsContentItemComponent, AudioComponent, StatsComponent, InvComponent, CraftingComponent, DataComponent, PlayersPannelComponent, ColorFilterComponent, MapComponent, MapMasterPanelComponent, CombatCalculatorDialogComponent, CombatRollDialogComponent, LoginComponent, ChooseCharacterComponent],
 })
 export class App {
   protected readonly title = signal('piplontra');

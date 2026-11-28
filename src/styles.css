@@ -140,3 +140,39 @@
     @apply bg-background text-foreground;
   }
 }
+/* ---- jogo: animações da party / turno (ver CLAUDE.md, "UI/UX") ---- */
+
+/* Brilho pulsante do personagem da vez — a cor vem de --pip-glow (cor do personagem). */
+@keyframes pip-turn-glow {
+  0%, 100% { box-shadow: 0 0 0 2px var(--pip-glow, #fff), 0 0 10px 0 var(--pip-glow, #fff); }
+  50% { box-shadow: 0 0 0 2px var(--pip-glow, #fff), 0 0 22px 4px var(--pip-glow, #fff); }
+}
+.pip-turn-glow { animation: pip-turn-glow 1.6s ease-in-out infinite; }
+
+/* Pulinho de quem acabou de receber a vez. */
+@keyframes pip-hop {
+  0%, 100% { transform: translateY(0) scale(1.08); }
+  50% { transform: translateY(-6px) scale(1.08); }
+}
+.pip-hop { animation: pip-hop 0.9s ease-in-out infinite; }
+
+/* Banner "SUA VEZ!" — entra grande, segura e some. */
+@keyframes pip-banner {
+  0% { opacity: 0; transform: scale(1.6); letter-spacing: 0.6em; }
+  15% { opacity: 1; transform: scale(1); letter-spacing: 0.2em; }
+  80% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(0.95); }
+}
+.pip-banner { animation: pip-banner 1.8s ease-out forwards; }
+
+/* Chamada de atenção suave (ex.: aba MAPA quando é a sua vez e você está em outra aba). */
+@keyframes pip-nudge {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+.pip-nudge { animation: pip-nudge 1s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pip-turn-glow, .pip-hop, .pip-nudge { animation: none; }
+  .pip-banner { animation-duration: 0.01s; }
+}

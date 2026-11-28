@@ -1,5 +1,9 @@
 import { Component, inject } from "@angular/core";
-import { PanZoomViewportComponent, RectSelectEvent, WorldClickEvent, columnLabel } from "@shared/components/pan-zoom-viewport/pan-zoom-viewport.component";
+import { PanZoomViewportComponent, RectSelectEvent, WorldClickEvent, WorldTapEvent, columnLabel } from "@shared/components/pan-zoom-viewport/pan-zoom-viewport.component";
+import { CombatService } from "@shared/services/combat.service";
+import { TurnService } from "@shared/services/turn.service";
+import { CombatHudComponent } from "./combat-hud.component";
+import { CombatPlanLayerComponent } from "./combat-plan-layer.component";
 import { AdminService } from "@shared/services/admin.service";
 import { CombatCalculatorUiService } from "@shared/services/combat-calculator-ui.service";
 import { MapService } from "@shared/services/map.service";
@@ -19,10 +23,11 @@ const TILE = 16;
  * fica fora daqui, como painel lateral em `app.ts` — igual `pip-players-pannel`.
  *
  * Atalhos do grid (ver `onWorldClick`/`onRectSelect`):
- * - Ctrl+clique num tile vazio cria um objeto ali; Ctrl+Shift+clique cria e já abre o editor.
+ * - Ctrl+clique num tile vazio cria um objeto ali (Mestre).
+ * - Ctrl+Shift+clique (ou botão do meio) dá um pulse no tile, visível pra todo mundo.
  * - Shift+arrastar desenha um retângulo que soma objetos à seleção.
  * - Alt+clique copia as coordenadas do tile (ex. "C5") pra área de transferência.
- * - Botão do meio dá um pulse no tile, visível pra todo mundo.
+ * - No turno de combate, com um modo do painel ligado (ANDAR/ATACAR/MIRAR), clique simples planeja.
  * - Backspace/Delete remove os objetos selecionados (`ObjectsLayerComponent`).
  */
 @Component({
@@ -34,6 +39,8 @@ const TILE = 16;
         [gridSize]="16"
         (worldClick)="onWorldClick($event)"
         (rectSelect)="onRectSelect($event)"
+        (worldTap)="onWorldTap($event)"
+        [style.cursor]="combat.planning() ? 'crosshair' : null"
     >
         @if (map.backgroundImage(); as bg) {
             <img
@@ -50,6 +57,7 @@ const TILE = 16;
         }
         <pip-objects-layer />
         <pip-lighting-overlay />
+        <pip-combat-plan-layer />
         <pip-map-views-overlay />
         <pip-map-pulse-layer />
     </pip-pan-zoom-viewport>
@@ -59,6 +67,10 @@ const TILE = 16;
         class="absolute bottom-2 right-16 z-20 bg-black/85 border border-white px-2 py-1 text-xs cursor-pointer hover:bg-white hover:text-black"
         (click)="calculatorUi.toggle()"
     >CALC</button>
+
+    @if (turn.active()) {
+        <pip-combat-hud class="absolute top-5 left-5 right-5 z-30 max-w-80" />
+    }
 
     <pip-screen-effects-overlay />
 
@@ -73,16 +85,26 @@ const TILE = 16;
         ScreenEffectsOverlayComponent,
         MapPulseLayerComponent,
         MapViewsOverlayComponent,
+        CombatPlanLayerComponent,
+        CombatHudComponent,
     ],
 })
 export class MapComponent {
     protected readonly map = inject(MapService);
     protected readonly calculatorUi = inject(CombatCalculatorUiService);
     private readonly admin = inject(AdminService);
+    protected readonly combat = inject(CombatService);
+    protected readonly turn = inject(TurnService);
+
+    /** Clique simples: planejando o turno, vira passo do plano (destino, alvo ou mira). */
+    protected onWorldTap(event: WorldTapEvent): void {
+        if (!this.combat.planning()) return;
+        this.combat.onTap({ x: Math.floor(event.worldX / TILE), y: Math.floor(event.worldY / TILE) });
+    }
 
     protected onWorldClick(event: WorldClickEvent): void {
         // Pulse e cópia de coordenada são informativos — qualquer um pode usar.
-        if (event.middleButton) {
+        if (event.middleButton || (event.ctrlKey && event.shiftKey)) {
             this.pulseAtWorld(event.worldX, event.worldY, undefined, true);
             return;
         }
@@ -103,13 +125,10 @@ export class MapComponent {
             return;
         }
 
-        const object = this.map.addObject({
+        this.map.addObject({
             x: Math.floor(event.worldX / TILE),
             y: Math.floor(event.worldY / TILE),
         });
-        if (event.shiftKey) {
-            this.map.contextMenu.set({ objectId: object.id, x: event.clientX, y: event.clientY });
-        }
     }
 
     protected onRectSelect(event: RectSelectEvent): void {
@@ -125,7 +144,7 @@ export class MapComponent {
         this.map.selectObjects(ids, { additive: event.additive });
     }
 
-    /** `broadcast`: ping pra mesa toda (botão do meio); senão só um feedback local (Alt+clique). */
+    /** `broadcast`: ping pra mesa toda (Ctrl+Shift+clique / botão do meio); senão só um feedback local (Alt+clique). */
     private pulseAtWorld(worldX: number, worldY: number, label?: string, broadcast = false): void {
         const x = Math.floor(worldX / TILE) * TILE + TILE / 2;
         const y = Math.floor(worldY / TILE) * TILE + TILE / 2;

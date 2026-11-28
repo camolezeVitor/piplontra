@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "map": {
+    "name": "Granada",
+    "backgroundImage": "/uploads/785c5a06-a767-4bea-bed1-ada22dc6bbc0.webp",
+    "objects": [
+      {
+        "id": "obj-1795648937699-634975",
+        "x": 3,
+        "y": 6,
+        "label": "CHLOE",
+        "type": "player",
+        "backgroundImage": "/uploads/a880393f-3e40-40cb-9c0c-979323f1d1b1.png",
+        "border": "solid",
+        "showWeaponRange": false,
+        "playerId": "b3a780a4-5aa7-41db-8aa1-b71d2ffc2de6"
+      },
+      {
+        "id": "obj-1795648937939-271010",
+        "x": 2,
+        "y": 7,
+        "label": "VIKTOR",
+        "type": "player",
+        "backgroundImage": "/uploads/c3daa572-b4a7-4ed4-8451-5fd0d5efb3e4.jpg",
+        "border": "solid",
+        "showWeaponRange": false,
+        "playerId": "c929243d-8b16-48fe-af49-3e759d0d7e31"
+      },
+      {
+        "id": "obj-1795649804826-395630",
+        "x": 32,
+        "y": 21,
+        "label": "",
+        "type": "common",
+        "backgroundImage": null,
+        "border": "solid"
+      }
+    ],
+    "ambientLight": 100,
+    "effects": [],
+    "views": []
+  }
+}

@@ -4,9 +4,10 @@
  * Regra de ouro: validar TUDO antes de mutar, pra um erro nunca deixar o estado pela metade.
  * Portadas do PlayersService/MapService do front.
  */
+import { randomUUID } from 'crypto';
 import {
-    ApparelSlot, EnemyLootEntry, GameMap, Item, LootEntry, MapEffectType, PERKS, Player, Quest, Recipe, SpecialStat, State, User,
-    WEAPON_AMMO_TYPE_TO_AMMO_LABEL, createEmptyGameMap, createLootEntry, createPlayer, createQuest, createTurn, xpRequiredForLevel,
+    ApparelSlot, EnemyLootEntry, GameMap, Item, LootEntry, MapEffectType, MapObject, PERKS, Player, Quest, Recipe, SpecialStat, State, Trade, TradeSide, User,
+    WEAPON_AMMO_TYPE_TO_AMMO_LABEL, createCombatConfig, createEmptyGameMap, createLootEntry, createPlayer, createQuest, createTurn, xpRequiredForLevel,
 } from './models';
 
 // ---- utilitários ----
@@ -151,22 +152,110 @@ export function choosePerk(s: State, playerId: string, perkId: string): void {
 
 // ---- turnos ----
 
-export function setTurn(s: State, playerId: string): void {
-    findPlayer(s, playerId);
-    s.turn.playerId = playerId;
+/** Quem age num turno: um player (pelo token dele no mapa) ou um inimigo (o próprio objeto, o Mestre joga). */
+export interface Actor {
+    kind: 'player' | 'enemy';
+    /** `Player.id` ou id do objeto inimigo. */
+    id: string;
+    /** Objeto do mapa que anda/ataca. '' = player sem token no mapa. */
+    tokenId: string;
+    label: string;
 }
 
-/** Passa pro próximo da lista de jogadores; do último volta pro primeiro e sobe a rodada. */
+export const turnActive = (s: State) => !!(s.turn.playerId || s.turn.enemyId);
+
+export function playerToken(s: State, playerId: string): MapObject | undefined {
+    return s.map.objects.find(o => o.type === 'player' && o.playerId === playerId);
+}
+
+/** O ator da vez, ou null em exploração. */
+export function currentActor(s: State): Actor | null {
+    if (s.turn.playerId) {
+        const p = s.players.find(pl => pl.id === s.turn.playerId);
+        return p ? { kind: 'player', id: p.id, tokenId: playerToken(s, p.id)?.id ?? '', label: p.label } : null;
+    }
+    if (s.turn.enemyId) {
+        const o = s.map.objects.find(obj => obj.id === s.turn.enemyId);
+        return o ? { kind: 'enemy', id: o.id, tokenId: o.id, label: o.label || 'INIMIGO' } : null;
+    }
+    return null;
+}
+
+/**
+ * Roda de turnos: jogadores ativos com token no mapa (na ordem da lista) e
+ * depois os inimigos visíveis do mapa (na ordem do mapa).
+ */
+export function turnOrder(s: State): Actor[] {
+    const players: Actor[] = s.players
+        .filter(p => !p.inactive)
+        .map(p => ({ p, token: playerToken(s, p.id) }))
+        .filter(({ token }) => !!token)
+        .map(({ p, token }) => ({ kind: 'player', id: p.id, tokenId: token!.id, label: p.label }));
+    const enemies: Actor[] = s.map.objects
+        .filter(o => o.type === 'enemy' && !o.hidden)
+        .map(o => ({ kind: 'enemy', id: o.id, tokenId: o.id, label: o.label || 'INIMIGO' }));
+    return [...players, ...enemies];
+}
+
+/** Começa o turno do ator: AP cheio, plano zerado, e a mira (overwatch) que ele tinha deixado expira. */
+function startTurn(s: State, actor: Actor): void {
+    let ap: number;
+    if (actor.kind === 'player') {
+        const p = findPlayer(s, actor.id);
+        p.ap = p.maxAp;
+        ap = p.maxAp;
+    } else {
+        ap = s.map.objects.find(o => o.id === actor.id)?.maxAp ?? s.combat.enemyAp;
+    }
+    s.turn = {
+        ...s.turn,
+        playerId: actor.kind === 'player' ? actor.id : null,
+        enemyId: actor.kind === 'enemy' ? actor.id : null,
+        ap,
+        plan: [],
+        queue: [],
+        pending: null,
+        overwatch: s.turn.overwatch.filter(o => !actor.tokenId || o.tokenId !== actor.tokenId),
+    };
+}
+
+export function setTurn(s: State, playerId: string): void {
+    const p = findPlayer(s, playerId);
+    if (p.inactive) throw new Error('JOGADOR INATIVO.');
+    startTurn(s, { kind: 'player', id: p.id, tokenId: playerToken(s, p.id)?.id ?? '', label: p.label });
+}
+
+/** Mestre dá a vez a um inimigo do mapa. */
+export function setEnemyTurn(s: State, enemyId: string): void {
+    const o = s.map.objects.find(obj => obj.id === enemyId);
+    if (!o || o.type !== 'enemy') throw new Error('NÃO É INIMIGO');
+    startTurn(s, { kind: 'enemy', id: o.id, tokenId: o.id, label: o.label || 'INIMIGO' });
+}
+
+/**
+ * Passa pro próximo da roda (ver `turnOrder`); do último volta pro primeiro e
+ * sobe a rodada. Se o da vez saiu do tabuleiro, segue a partir da posição dele
+ * na ordem completa (todos os players, depois todos os inimigos).
+ */
 export function nextTurn(s: State): void {
     if (!s.players.length) throw new Error('NINGUÉM PRA JOGAR');
-    const index = s.players.findIndex(p => p.id === s.turn.playerId);
-    if (index === -1) {
-        s.turn.playerId = s.players[0].id;
+    const order = turnOrder(s);
+    if (!order.length) throw new Error('NENHUM JOGADOR NO TABULEIRO.');
+    const full = [
+        ...s.players.map(p => `player:${p.id}`),
+        ...s.map.objects.filter(o => o.type === 'enemy').map(o => `enemy:${o.id}`),
+    ];
+    const key = (a: { kind: string; id: string }) => `${a.kind}:${a.id}`;
+    const now = s.turn.playerId ? `player:${s.turn.playerId}` : s.turn.enemyId ? `enemy:${s.turn.enemyId}` : null;
+    const current = now ? full.indexOf(now) : -1;
+    if (!now || current === -1) {
+        if (now && s.turn.enemyId) s.turn.round += 1; // o inimigo da vez morreu: inimigos são os últimos da roda
+        startTurn(s, order[0]);
         return;
     }
-    const next = (index + 1) % s.players.length;
-    if (next === 0) s.turn.round += 1;
-    s.turn.playerId = s.players[next].id;
+    const next = order.find(a => full.indexOf(key(a)) > current);
+    if (!next) s.turn.round += 1;
+    startTurn(s, next ?? order[0]);
 }
 
 export function endTurns(s: State): void {
@@ -313,12 +402,94 @@ export function addLootBatch(s: State, items: EnemyLootEntry[], source = ''): vo
     for (const { itemId, quantity } of items ?? []) s.loot.push(createLootEntry({ itemId, quantity, source }));
 }
 
-export function claimLoot(s: State, lootId: string, playerId: string): void {
+/** Pega a pilha inteira, ou só `quantity` unidades dela (o resto fica no chão). */
+export function claimLoot(s: State, lootId: string, playerId: string, quantity?: number): void {
     const p = findPlayer(s, playerId);
     const entry = s.loot.find(l => l.id === lootId);
     if (!entry) throw new Error('JÁ PEGARAM');
-    addToInventory(p, entry.itemId, entry.quantity);
-    s.loot = s.loot.filter(l => l.id !== lootId);
+    const take = quantity === undefined || quantity === null ? entry.quantity : Math.floor(Number(quantity));
+    if (!positive(take)) throw new Error('QUANTIDADE INVÁLIDA');
+    if (take > entry.quantity) throw new Error('NÃO TEM TUDO ISSO');
+    addToInventory(p, entry.itemId, take);
+    entry.quantity -= take;
+    if (entry.quantity <= 0) s.loot = s.loot.filter(l => l.id !== lootId);
+}
+
+// ---- trocas entre jogadores ----
+
+/** Mestre controla qualquer personagem; o jogador, só o próprio. */
+export function assertControls(s: State, user: User, playerId: string): Player {
+    const p = findPlayer(s, playerId);
+    if (!user.isMaster && p.userId !== user.id) throw new Error('ESSE PERSONAGEM NÃO É SEU.');
+    return p;
+}
+
+function normalizeSide(s: State, side: Partial<TradeSide> | undefined): TradeSide {
+    const merged = new Map<string, number>();
+    for (const entry of side?.items ?? []) {
+        const quantity = Math.floor(Number(entry?.quantity));
+        if (!positive(quantity)) throw new Error('QUANTIDADE INVÁLIDA');
+        findItem(s, entry.itemId);
+        merged.set(entry.itemId, (merged.get(entry.itemId) ?? 0) + quantity);
+    }
+    const coins = Math.floor(Number(side?.coins ?? 0));
+    if (!Number.isFinite(coins) || coins < 0) throw new Error('TAMPAS INVÁLIDAS');
+    return { items: [...merged].map(([itemId, quantity]) => ({ itemId, quantity })), coins };
+}
+
+function hasSide(p: Player, side: TradeSide): boolean {
+    return p.coins >= side.coins && side.items.every(e => owned(p, e.itemId) >= e.quantity);
+}
+
+function transfer(from: Player, to: Player, side: TradeSide): void {
+    from.coins -= side.coins;
+    to.coins += side.coins;
+    for (const { itemId, quantity } of side.items) {
+        setItemQuantity(from, itemId, owned(from, itemId) - quantity);
+        unequipIfGone(from, itemId);
+        addToInventory(to, itemId, quantity);
+    }
+}
+
+/** Propõe uma troca. Quem propõe precisa ter o que oferece agora (o pedido só é conferido ao aceitar). */
+export function proposeTrade(s: State, user: User, payload: Partial<Trade>): Trade {
+    const from = assertControls(s, user, String(payload?.fromPlayerId));
+    const to = findPlayer(s, String(payload?.toPlayerId));
+    if (from.id === to.id) throw new Error('NÃO DÁ PRA TROCAR CONSIGO MESMO.');
+    if (from.inactive || to.inactive) throw new Error('JOGADOR INATIVO.');
+    const offer = normalizeSide(s, payload.offer);
+    const request = normalizeSide(s, payload.request);
+    if (!offer.items.length && !offer.coins && !request.items.length && !request.coins) throw new Error('TROCA VAZIA.');
+    if (!hasSide(from, offer)) throw new Error('VOCÊ NÃO TEM O QUE ESTÁ OFERECENDO.');
+    const trade: Trade = { id: randomUUID(), fromPlayerId: from.id, toPlayerId: to.id, offer, request, createdAt: Date.now() };
+    s.trades.push(trade);
+    return trade;
+}
+
+function findTrade(s: State, tradeId: string): Trade {
+    const trade = s.trades.find(t => t.id === tradeId);
+    if (!trade) throw new Error('TROCA NÃO ENCONTRADA.');
+    return trade;
+}
+
+/** O destinatário aceita: confere os dois lados de novo e troca tudo de uma vez (ou nada). */
+export function acceptTrade(s: State, user: User, tradeId: string): void {
+    const trade = findTrade(s, tradeId);
+    const to = assertControls(s, user, trade.toPlayerId);
+    const from = findPlayer(s, trade.fromPlayerId);
+    if (!hasSide(from, trade.offer)) throw new Error(`${from.label} NÃO TEM MAIS O QUE OFERECEU.`);
+    if (!hasSide(to, trade.request)) throw new Error('VOCÊ NÃO TEM O QUE FOI PEDIDO.');
+    transfer(from, to, trade.offer);
+    transfer(to, from, trade.request);
+    s.trades = s.trades.filter(t => t.id !== tradeId);
+}
+
+/** Recusar (destinatário) ou cancelar (quem propôs) — qualquer um dos dois lados, ou o Mestre. */
+export function rejectTrade(s: State, user: User, tradeId: string): void {
+    const trade = findTrade(s, tradeId);
+    const sides = [trade.fromPlayerId, trade.toPlayerId].map(id => s.players.find(p => p.id === id));
+    if (!user.isMaster && !sides.some(p => p?.userId === user.id)) throw new Error('ESSA TROCA NÃO É SUA.');
+    s.trades = s.trades.filter(t => t.id !== tradeId);
 }
 
 // ---- mapa ----
@@ -330,9 +501,17 @@ export function moveObjects(s: State, moves: { id: string; x: number; y: number 
     }
 }
 
+/** Tira todos os objetos e views do mapa — fundo, nome, luz e efeitos ficam. */
+export function clearMap(s: State): void {
+    s.map.objects = [];
+    s.map.views = [];
+    s.turn.overwatch = [];
+}
+
 export function removeObjects(s: State, ids: string[]): void {
     const set = new Set(ids ?? []);
     s.map.objects = s.map.objects.filter(o => !set.has(o.id));
+    s.turn.overwatch = s.turn.overwatch.filter(o => !set.has(o.tokenId));
 }
 
 export function damageEnemy(s: State, id: string, amount: number): void {
@@ -375,6 +554,7 @@ export function removeItem(s: State, id: string): void {
         unequipIfGone(p, id);
     }
     s.loot = s.loot.filter(l => l.itemId !== id);
+    s.trades = s.trades.filter(t => ![...t.offer.items, ...t.request.items].some(e => e.itemId === id));
     for (const object of s.map.objects) {
         if (object.loot) object.loot = object.loot.filter(l => l.itemId !== id);
     }
@@ -383,6 +563,7 @@ export function removeItem(s: State, id: string): void {
 export function removePlayer(s: State, id: string): void {
     s.players = s.players.filter(p => p.id !== id);
     if (s.turn.playerId === id) s.turn = createTurn();
+    s.trades = s.trades.filter(t => t.fromPlayerId !== id && t.toPlayerId !== id);
     for (const quest of s.quests) quest.playerIds = (quest.playerIds ?? []).filter(pid => pid !== id);
 }
 
@@ -403,6 +584,11 @@ export function normalizePlayer(p: Partial<Player> & { isYou?: unknown }): Playe
 
 export function normalizeQuest(q: Partial<Quest>): Quest {
     return { ...createQuest(), ...q, playerIds: q.playerIds ?? [] };
+}
+
+export function normalizeCombat(c: Partial<State['combat']> | undefined): State['combat'] {
+    const base = createCombatConfig();
+    return { ...base, ...(c ?? {}), costs: { ...base.costs, ...(c?.costs ?? {}) } };
 }
 
 export function normalizeMap(m: Partial<GameMap> | undefined): GameMap {

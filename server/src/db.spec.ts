@@ -13,11 +13,16 @@ describe('Db', () => {
     beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'pip-db-')); });
     afterEach(() => { jest.useRealTimers(); rmSync(dir, { recursive: true, force: true }); });
 
-    it('sem db.json cria o estado com o seed (itens, 4 quests, 11 receitas, sem players)', () => {
+    it('sem db.json cria o estado com o seed (itens, 4 quests, 16 receitas categorizadas, sem players)', () => {
         const db = open();
         expect(db.state.items.length).toBeGreaterThan(100);
         expect(db.state.quests).toHaveLength(4);
-        expect(db.state.recipes).toHaveLength(11);
+        expect(db.state.recipes).toHaveLength(16);
+        expect(db.state.recipes.every(r => r.category)).toBe(true);
+        expect(db.state.recipes.filter(r => r.category === 'food')).toHaveLength(5);
+        // todo insumo/produto das receitas padrão existe no catálogo
+        const labels = new Set(db.state.items.map(i => i.label));
+        for (const r of db.state.recipes) for (const e of [...r.inputs, ...r.outputs]) expect(labels).toContain(e.itemLabel);
         expect(db.state.players).toEqual([]);
         expect(db.state.users).toEqual([]);
         expect(existsSync(file())).toBe(true);
@@ -57,6 +62,14 @@ describe('Db', () => {
         const db = open();
         expect(db.state.items).toEqual([]);
         expect(db.state.recipes).toEqual([]);
+    });
+
+    it('banco antigo ganha as receitas de comida e a categoria deduzida das que não têm', () => {
+        writeDb(makeState());
+        const db = open();
+        expect(db.state.recipes.find(r => r.id === 'r-ammo')?.category).toBe('ammo');
+        expect(db.state.recipes.filter(r => r.id.startsWith('food-'))).toHaveLength(5);
+        expect(db.state.trades).toEqual([]);
     });
 
     it('recalcula isMaster a partir de masters a cada load', () => {

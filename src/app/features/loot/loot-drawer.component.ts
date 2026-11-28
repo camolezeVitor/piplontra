@@ -47,17 +47,27 @@ import { LootGeneratorPanelComponent } from "./loot-generator-panel.component";
                             <span class="opacity-50 truncate">{{ entry.source }}</span>
                         }
                     </div>
+                    @if (entry.quantity > 1) {
+                        <button
+                            type="button"
+                            class="px-2 py-1 border border-white/40 cursor-pointer hover:bg-white hover:text-black disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-white"
+                            [disabled]="!players.selected()"
+                            title="Pegar só uma unidade"
+                            (click)="claim(entry, 1)"
+                        >PEGAR 1</button>
+                    }
                     <button
                         type="button"
                         class="px-2 py-1 border border-white/40 cursor-pointer hover:bg-white hover:text-black disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-white"
                         [disabled]="!players.selected()"
                         (click)="claim(entry)"
-                    >PEGAR</button>
+                    >{{ entry.quantity > 1 ? 'PEGAR TUDO' : 'PEGAR' }}</button>
                 </div>
             } @empty {
                 <p class="opacity-60 text-xs">NENHUM LOOT DISPONÍVEL.</p>
             }
         </div>
+    </pip-modal>
     `,
     host: { class: 'block' },
     imports: [CardComponent, ModalComponent, LootGeneratorPanelComponent, IconComponent],
@@ -76,9 +86,9 @@ export class LootDrawerComponent {
     }
 
     /** Jogador pega pra si; o Mestre (que não tem personagem) dá pra quem estiver selecionado em SESSÃO. */
-    protected claim(entry: LootEntry): void {
+    protected claim(entry: LootEntry, quantity?: number): void {
         const player = this.players.me() ?? this.players.selected();
-        if (player) this.loot.claim(entry.id, player.id);
+        if (player) this.loot.claim(entry.id, player.id, quantity);
     }
 
     protected onGenerated(entries: GeneratedLootEntry[]): void {

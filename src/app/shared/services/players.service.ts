@@ -96,6 +96,11 @@ export class PlayersService {
         this.rt.send('players:update', { playerId: id, changes });
     }
 
+    /** Mestre: liga/desliga "inativo" (fora da sessão — pula nos turnos). */
+    setInactive(id: string, inactive: boolean): void {
+        this.updatePlayer(id, { inactive });
+    }
+
     removePlayer(id: string): void {
         this.rt.send('players:remove', { playerId: id });
         if (this._selectedId() === id) this._selectedId.set(null);

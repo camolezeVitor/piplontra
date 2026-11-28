@@ -41,12 +41,13 @@ export class GameGateway implements OnGatewayInit, OnGatewayConnection, OnApplic
     @SubscribeMessage('cmd')
     onCmd(@ConnectedSocket() socket: Socket, @MessageBody() body: { type: string; payload?: unknown }): Ack {
         const payload = extractDataUrls(body?.payload ?? {}, this.db.uploadsDir);
-        const { ack, sync, fx } = execute(this.db.state, socket.data.user, body?.type, payload);
+        const { ack, sync, fx, events } = execute(this.db.state, socket.data.user, body?.type, payload);
         if (sync.length) {
             this.db.touch();
             this.sync(sync);
         }
         if (fx) this.io.emit(fx.event, fx.data);
+        for (const e of events ?? []) this.io.emit(e.event, e.data);
         return ack;
     }
 

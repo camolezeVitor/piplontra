@@ -78,15 +78,18 @@ describe('game (e2e)', () => {
 
     it('turno: snapshot traz o turno, o mestre passa a vez, todos recebem sync:turn e só o jogador da vez age', async () => {
         const { socket: mestre, snapshot } = await connect({ username: 'mestre', password: 'm', register: true });
-        expect(snapshot.turn).toEqual({ playerId: null, round: 1 });
+        expect(snapshot.turn).toMatchObject({ playerId: null, enemyId: null, round: 1 });
         const { socket: ana } = await connect({ username: 'ana', password: '1', register: true });
         const { socket: bia } = await connect({ username: 'bia', password: '1', register: true });
         await cmd(ana, 'players:createOwn', { player: { id: 'p-ana', label: 'Ana' } });
         await cmd(bia, 'players:createOwn', { player: { id: 'p-bia', label: 'Bia' } });
+        // A roda de turnos só passa por quem está no tabuleiro.
+        await cmd(mestre, 'map:addObject', { object: { id: 'tok-ana', type: 'player', playerId: 'p-ana' } });
+        await cmd(mestre, 'map:addObject', { object: { id: 'tok-bia', type: 'player', playerId: 'p-bia' } });
 
         const synced = Promise.all([next(ana, 'sync:turn'), next(bia, 'sync:turn')]);
         await cmd(mestre, 'turn:set', { playerId: 'p-ana' });
-        expect(await synced).toEqual([{ playerId: 'p-ana', round: 1 }, { playerId: 'p-ana', round: 1 }]);
+        expect(await synced).toMatchObject([{ playerId: 'p-ana', round: 1 }, { playerId: 'p-ana', round: 1 }]);
 
         expect(await cmd(bia, 'players:allocateSpecial', { playerId: 'p-bia', stat: 'luck' })).toEqual({ ok: false, error: 'NÃO É O SEU TURNO.' });
         expect(await cmd(ana, 'turn:next')).toEqual({ ok: true });

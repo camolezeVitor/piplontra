@@ -1,3 +1,4 @@
+import { WeaponType } from "@shared/models/item";
 import { generateId } from "@shared/utils/id";
 
 export type MapObjectType = 'illumination' | 'enemy' | 'player' | 'location' | 'common';
@@ -69,6 +70,14 @@ export interface MapObject {
     difficultyStars?: number;
     /** Transferido pro `LootService` quando o inimigo morre (hp chega a 0). */
     loot?: EnemyLootEntry[];
+    /** Combate por turno: dano base do ataque do inimigo (ausente = `ENEMY_DEFAULT_ATTACK`). */
+    attackDamage?: number;
+    /** Alcance do ataque, em tiles. */
+    attackRange?: number;
+    /** Forma do alcance — corpo a corpo rola com Força, o resto com Percepção. */
+    attackType?: WeaponType;
+    /** AP por turno (ausente = `CombatConfig.enemyAp`). */
+    maxAp?: number;
 
     // type === 'player'
     /** Id do `Player` (PlayersService) que esse objeto representa no mapa. */

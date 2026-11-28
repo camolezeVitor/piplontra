@@ -1,10 +1,10 @@
-import { Component, inject, signal } from "@angular/core";
+import { Component, computed, inject, signal } from "@angular/core";
 import { OutlineDirective } from "@shared/directives/outline/outline.directive";
 import { ListComponent, ListItemComponent } from "../../shared/components/list";
 import { TitleDirective } from "@shared/directives/text/title.directive";
 import { CardComponent } from "@shared/components/card/card.component";
 import { IconComponent } from "@shared/components/icon/icon.component";
-import { pixelarticonsEdit, pixelarticonsHourglass, pixelarticonsLock, pixelarticonsLogout, pixelarticonsPlay } from "@ngxi/pixelarticons";
+import { pixelarticonsEdit, pixelarticonsHourglass, pixelarticonsLock, pixelarticonsLogout, pixelarticonsMoon, pixelarticonsPlay } from "@ngxi/pixelarticons";
 import { PopoverComponent } from "@shared/components/popover/popover.component";
 import { AvailableAudios, AudioService } from "@shared/components/audio/audio.service";
 import { Player } from "@shared/models/player";
@@ -19,6 +19,7 @@ import { AdminDrawerComponent } from "../admin/admin-drawer.component";
 import { ConfigsDrawerComponent } from "../header/configs/configs-drawer.component";
 import { LootDrawerComponent } from "../loot/loot-drawer.component";
 import { SwitchCharacterComponent } from "../login/switch-character.component";
+import { TradeDrawerComponent } from "../trades/trade-drawer.component";
 import { TurnBarComponent } from "./turn-bar.component";
 import { TurnService } from "@shared/services/turn.service";
 
@@ -38,6 +39,7 @@ type AdjustableStat = 'hp' | 'ap' | 'rads' | 'coins' | 'xp';
                     <pip-icon [icon]="icons.exit" size="24" />
                 </pip-card>
                 <pip-loot-drawer />
+                <pip-trade-drawer />
                 @if (!admin.isAdmin()) {
                     <pip-switch-character />
                 }
@@ -51,6 +53,7 @@ type AdjustableStat = 'hp' | 'ap' | 'rads' | 'coins' | 'xp';
                 <pip-list-item
                     [isActive]="selected()?.id === player.id"
                     class="flex flex-row gap-3 items-center"
+                    [class.opacity-40]="player.inactive"
                     [style.cursor]="playersService.canSelect(player) ? null : 'not-allowed'"
                     [title]="playersService.canSelect(player) ? '' : 'Só o dono e o Mestre abrem o Pip-Boy desse personagem'"
                     (onClick)="select(player)"
@@ -67,7 +70,9 @@ type AdjustableStat = 'hp' | 'ap' | 'rads' | 'coins' | 'xp';
                                 <span class="shrink-0 size-2.5 rounded-full border border-white/50" [style.background-color]="player.color"></span>
                                 <span class="truncate">{{ player.label }}</span>
                             </span>
-                            @if (player.userId && player.userId === me()?.id) {
+                            @if (player.inactive) {
+                                <span class="shrink-0 text-xs border border-white/50 px-1">INATIVO</span>
+                            } @else if (player.userId && player.userId === me()?.id) {
                                 <span class="shrink-0 text-xs bg-white text-black px-1">VOCÊ</span>
                             } @else if (!player.userId && admin.isAdmin()) {
                                 <span class="shrink-0 text-xs border border-white/50 px-1 opacity-70">SEM DONO</span>
@@ -75,16 +80,28 @@ type AdjustableStat = 'hp' | 'ap' | 'rads' | 'coins' | 'xp';
                                 <pip-icon [icon]="icons.lock" size="24" class="opacity-60" />
                             }
                         </div>
-                        @if (turn.turn().playerId === player.id) {
-                            <span class="self-start flex items-center px-0.5 bg-lime-400 text-black" title="No turno" aria-label="No turno"><pip-icon [icon]="icons.turn" size="24" /></span>
-                        } @else if (admin.isAdmin()) {
-                            <button
-                                type="button"
-                                class="self-start flex items-center px-0.5 border border-lime-500/60 text-lime-400 cursor-pointer hover:bg-lime-500 hover:text-black"
-                                (click)="$event.stopPropagation(); turn.setTurn(player.id)"
-                                title="Dar o turno pra esse personagem" aria-label="Dar o turno pra esse personagem"
-                            ><pip-icon [icon]="icons.giveTurn" size="24" /></button>
-                        }
+                        <div class="flex flex-row gap-1">
+                            @if (turn.turn().playerId === player.id) {
+                                <span class="self-start flex items-center px-0.5 bg-lime-400 text-black" title="No turno" aria-label="No turno"><pip-icon [icon]="icons.turn" size="24" /></span>
+                            } @else if (admin.isAdmin() && !player.inactive) {
+                                <button
+                                    type="button"
+                                    class="self-start flex items-center px-0.5 border border-lime-500/60 text-lime-400 cursor-pointer hover:bg-lime-500 hover:text-black"
+                                    (click)="$event.stopPropagation(); turn.setTurn(player.id)"
+                                    title="Dar o turno pra esse personagem" aria-label="Dar o turno pra esse personagem"
+                                ><pip-icon [icon]="icons.giveTurn" size="24" /></button>
+                            }
+                            @if (admin.isAdmin()) {
+                                <button
+                                    type="button"
+                                    class="self-start flex items-center px-0.5 border cursor-pointer hover:bg-white hover:text-black"
+                                    [class]="player.inactive ? 'border-white bg-white/20' : 'border-white/40'"
+                                    (click)="$event.stopPropagation(); playersService.setInactive(player.id, !player.inactive)"
+                                    [title]="player.inactive ? 'Reativar (volta pros turnos)' : 'Inativar (fora da sessão, pula nos turnos)'"
+                                    [attr.aria-label]="player.inactive ? 'Reativar jogador' : 'Inativar jogador'"
+                                ><pip-icon [icon]="icons.inactive" size="24" /></button>
+                            }
+                        </div>
                         <div class="grid grid-cols-2 gap-x-2 text-xs">
                             <span>HP {{ player.hp }}/{{ player.maxHp }}</span>
                             <span>AP {{ player.ap }}/{{ player.maxAp }}</span>
@@ -149,7 +166,7 @@ type AdjustableStat = 'hp' | 'ap' | 'rads' | 'coins' | 'xp';
     }
     .field:focus { border-color: white; }
     `,
-    imports: [OutlineDirective, ListComponent, ListItemComponent, TitleDirective, CardComponent, PopoverComponent, AdminDrawerComponent, ConfigsDrawerComponent, LootDrawerComponent, SwitchCharacterComponent, TurnBarComponent, IconComponent]
+    imports: [OutlineDirective, ListComponent, ListItemComponent, TitleDirective, CardComponent, PopoverComponent, AdminDrawerComponent, ConfigsDrawerComponent, LootDrawerComponent, SwitchCharacterComponent, TradeDrawerComponent, TurnBarComponent, IconComponent]
 })
 export class PlayersPannelComponent {
     protected readonly playersService = inject(PlayersService);
@@ -163,11 +180,15 @@ export class PlayersPannelComponent {
     protected readonly turn = inject(TurnService);
     protected readonly icons = {
         exit: pixelarticonsLogout, lock: pixelarticonsLock, turn: pixelarticonsHourglass,
-        giveTurn: pixelarticonsPlay, edit: pixelarticonsEdit,
+        giveTurn: pixelarticonsPlay, edit: pixelarticonsEdit, inactive: pixelarticonsMoon,
     };
     protected readonly me = this.auth.me;
 
-    readonly players = this.playersService.players;
+    /** Ativos primeiro (na ordem da mesa), inativos no fim. */
+    readonly players = computed(() => {
+        const all = this.playersService.players();
+        return [...all.filter(p => !p.inactive), ...all.filter(p => p.inactive)];
+    });
     readonly selected = this.playersService.selected;
     /** Qual jogador tem o popover de configuração (DANO/RADS/CAPS) aberto no momento. */
     protected readonly configOpenId = signal<string | null>(null);

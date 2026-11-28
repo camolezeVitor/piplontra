@@ -4,6 +4,8 @@ import { LootEntry } from "@shared/models/loot";
 import { Player } from "@shared/models/player";
 import { Quest } from "@shared/models/quest";
 import { Recipe } from "@shared/models/recipe";
+import { Trade } from "@shared/models/trade";
+import { CombatConfig } from "@shared/models/combat";
 import { Turn } from "@shared/models/turn";
 
 /** Usuário logado, como o servidor manda (sem a senha). */
@@ -33,8 +35,10 @@ export interface Snapshot {
     recipes: Recipe[];
     players: Player[];
     loot: LootEntry[];
+    trades: Trade[];
     map: GameMap;
+    combat: CombatConfig;
     turn: Turn;
 }
 
-export type SyncKey = 'users' | 'items' | 'quests' | 'recipes' | 'players' | 'loot' | 'map' | 'turn';
+export type SyncKey = 'users' | 'items' | 'quests' | 'recipes' | 'players' | 'loot' | 'map' | 'turn' | 'trades' | 'combat';

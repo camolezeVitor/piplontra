@@ -177,14 +177,16 @@ export class MapService {
         this.moveObjects(moves);
     }
 
-    /** Jogador arrastando o token do PRÓPRIO personagem (o servidor confere dono e turno). */
-    dragOwnTo(playerId: string, objectId: string, x: number, y: number): void {
-        this.dragPreview.set(new Map([[objectId, { x, y }]]));
-        this.rt.send('map:moveOwn', { playerId, objectId, x, y });
-    }
-
     endDrag(): void {
         this.dragPreview.set(null);
+    }
+
+    /** Mestre: tira todos os objetos e views do mapa (fundo, nome, luz e efeitos ficam). */
+    clearMap(): void {
+        this.rt.send('map:clear', {});
+        this.selectedObjectIds.set([]);
+        this.contextMenu.set(null);
+        this.exitViewEditMode();
     }
 
     removeObject(id: string): void {

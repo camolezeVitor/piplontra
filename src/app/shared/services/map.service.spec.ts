@@ -118,12 +118,4 @@ describe('MapService', () => {
         expect(map.pulses()).toEqual([jasmine.objectContaining({ x: 10, y: 20, label: 'Courier', color: '#ff5b5b' })]);
     });
 
-    it('dragOwnTo mostra a prévia local e envia map:moveOwn com o personagem do jogador', () => {
-        rt.map.set({ ...createEmptyGameMap(), objects: [createMapObject({ id: 'tok', type: 'player', playerId: 'p-a', x: 0, y: 0 })] });
-        map.dragOwnTo('p-a', 'tok', 4, 5);
-        expect(map.objects()[0]).toEqual(jasmine.objectContaining({ x: 4, y: 5 }));
-        expect(send).toHaveBeenCalledWith('map:moveOwn', { playerId: 'p-a', objectId: 'tok', x: 4, y: 5 });
-        map.endDrag();
-        expect(map.objects()[0].x).toBe(0);
-    });
 });

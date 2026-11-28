@@ -4,9 +4,12 @@ import { CardComponent } from "@shared/components/card/card.component";
 import { ListComponent, ListItemComponent } from "@shared/components/list";
 import { OutlineDirective } from "@shared/directives/outline/outline.directive";
 import { TitleDirective } from "@shared/directives/text/title.directive";
-import { MAP_EFFECT_TYPES, MAP_OBJECT_TYPE_COLORS, MAP_OBJECT_TYPES, MapObjectType, objectMatchesFilter } from "@shared/models/game-map";
+import { MAP_EFFECT_TYPES, MAP_OBJECT_TYPE_COLORS, MAP_OBJECT_TYPES, MapObject, MapObjectType, objectMatchesFilter } from "@shared/models/game-map";
 import { AdminService } from "@shared/services/admin.service";
 import { MapService } from "@shared/services/map.service";
+import { PlayersService } from "@shared/services/players.service";
+import { CombatService } from "@shared/services/combat.service";
+import { PLAN_STEP_LABELS, PlanStepKind } from "@shared/models/combat";
 
 const TYPE_LABELS: Record<MapObjectType, string> = Object.fromEntries(
     MAP_OBJECT_TYPES.map(t => [t.value, t.label]),
@@ -34,6 +37,11 @@ const TYPE_LABELS: Record<MapObjectType, string> = Object.fromEntries(
                         <pip-card class="cursor-pointer select-none hover:outline-2 hover:outline-offset-2 hover:outline-white">IMPORTAR</pip-card>
                         <input type="file" accept="application/json" class="hidden" (change)="onImportFile($event)" />
                     </label>
+                    <pip-card
+                        class="cursor-pointer select-none text-red-400! hover:outline-2 hover:outline-offset-2 hover:outline-red-400"
+                        title="Remove todos os objetos e views (fundo, nome, luz e efeitos ficam)"
+                        (click)="clearMap()"
+                    >LIMPAR</pip-card>
                 </div>
                 @if (map.importError(); as err) {
                     <span class="text-red-400 text-xs">{{ err }}</span>
@@ -142,6 +150,27 @@ const TYPE_LABELS: Record<MapObjectType, string> = Object.fromEntries(
                 </pip-list>
             </pip-accordion>
 
+            <pip-accordion [(open)]="combatOpen" class="py-2 px-3 border-b border-white text-xs">
+                <p accordionTitle class="opacity-60 font-black">COMBATE (AP)</p>
+                <span class="opacity-60">Custo em AP de cada ação do turno planejado (ANDAR é por quadrado).</span>
+                <div class="grid grid-cols-2 gap-1">
+                    @for (kind of stepKinds; track kind.value) {
+                        <label class="flex flex-row items-center justify-between gap-1">
+                            <span class="opacity-80">{{ kind.label }}</span>
+                            <input class="field w-14" type="number" min="0" [value]="combat.config().costs[kind.value]" (change)="setCost(kind.value, $any($event.target).valueAsNumber)" />
+                        </label>
+                    }
+                    <label class="flex flex-row items-center justify-between gap-1" title="Multiplicador de dano quando alguém entra no quadrado mirado">
+                        <span class="opacity-80">× MIRA</span>
+                        <input class="field w-14" type="number" min="0" step="0.1" [value]="combat.config().aimMultiplier" (change)="setConfigNumber('aimMultiplier', $any($event.target).valueAsNumber)" />
+                    </label>
+                    <label class="flex flex-row items-center justify-between gap-1" title="AP por turno dos inimigos sem AP próprio">
+                        <span class="opacity-80">AP INIMIGO</span>
+                        <input class="field w-14" type="number" min="0" [value]="combat.config().enemyAp" (change)="setConfigNumber('enemyAp', $any($event.target).valueAsNumber)" />
+                    </label>
+                </div>
+            </pip-accordion>
+
             <pip-accordion [(open)]="effectsOpen" class="py-2 px-3 border-b border-white text-xs">
                 <p accordionTitle class="opacity-60 font-black">EFEITOS</p>
                 <span class="opacity-60">Cumulativos — pode ligar vários ao mesmo tempo.</span>
@@ -184,7 +213,7 @@ const TYPE_LABELS: Record<MapObjectType, string> = Object.fromEntries(
                             (contextmenu)="onRowContextMenu($event, object.id)"
                         >
                             <span class="w-3 h-3 shrink-0 border border-white/60" [class]="typeColors[object.type]"></span>
-                            <span class="flex-1 truncate">{{ object.label || typeLabels[object.type] }}</span>
+                            <span class="flex-1 truncate">{{ objectName(object) }}</span>
                             <button
                                 type="button"
                                 class="px-1 border cursor-pointer"
@@ -224,6 +253,7 @@ const TYPE_LABELS: Record<MapObjectType, string> = Object.fromEntries(
 export class MapMasterPanelComponent {
     protected readonly admin = inject(AdminService);
     protected readonly map = inject(MapService);
+    private readonly players = inject(PlayersService);
     protected readonly typeLabels = TYPE_LABELS;
     protected readonly typeColors = MAP_OBJECT_TYPE_COLORS;
     protected readonly effectTypes = MAP_EFFECT_TYPES;
@@ -232,6 +262,18 @@ export class MapMasterPanelComponent {
     protected readonly lightingOpen = signal(true);
     protected readonly viewsOpen = signal(true);
     protected readonly effectsOpen = signal(true);
+    protected readonly combatOpen = signal(false);
+    protected readonly combat = inject(CombatService);
+    protected readonly stepKinds = (Object.keys(PLAN_STEP_LABELS) as PlanStepKind[]).map(value => ({ value, label: PLAN_STEP_LABELS[value] }));
+
+    protected setCost(kind: PlanStepKind, value: number): void {
+        if (!Number.isFinite(value) || value < 0) return;
+        this.combat.setConfig({ costs: { ...this.combat.config().costs, [kind]: value } });
+    }
+
+    protected setConfigNumber(key: 'aimMultiplier' | 'enemyAp', value: number): void {
+        if (Number.isFinite(value) && value >= 0) this.combat.setConfig({ [key]: value });
+    }
     protected readonly objectsOpen = signal(true);
 
     protected readonly objectFilter = signal('');
@@ -242,6 +284,20 @@ export class MapMasterPanelComponent {
     protected onBackgroundImage(event: Event): void {
         const file = (event.target as HTMLInputElement).files?.[0];
         if (file) this.map.setBackgroundImage(file);
+    }
+
+    /** Label do objeto; token de player sem label usa o nome do personagem (igual no grid). */
+    protected objectName(object: MapObject): string {
+        const player = object.type === 'player' && object.playerId ? this.players.players().find(p => p.id === object.playerId) : undefined;
+        return object.label || player?.label || this.typeLabels[object.type];
+    }
+
+    protected clearMap(): void {
+        const count = this.map.objects().length + this.map.views().length;
+        if (!count) return;
+        if (confirm(`Limpar o mapa? Isso remove ${this.map.objects().length} objeto(s) e ${this.map.views().length} view(s). Fundo, nome, luz e efeitos ficam.`)) {
+            this.map.clearMap();
+        }
     }
 
     protected onImportFile(event: Event): void {

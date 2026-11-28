@@ -25,8 +25,8 @@ export class LootService {
         this.rt.send('loot:remove', { id });
     }
 
-    /** Move a pilha pro inventário do jogador (o servidor recusa se alguém já pegou). */
-    claim(lootId: string, playerId: string): void {
-        this.rt.send('loot:claim', { lootId, playerId });
+    /** Move a pilha (ou só `quantity` unidades dela) pro inventário do jogador — o servidor recusa se alguém já pegou. */
+    claim(lootId: string, playerId: string, quantity?: number): void {
+        this.rt.send('loot:claim', quantity === undefined ? { lootId, playerId } : { lootId, playerId, quantity });
     }
 }

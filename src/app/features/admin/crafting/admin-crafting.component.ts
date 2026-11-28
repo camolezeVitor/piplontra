@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal } from "@angular/core";
 import { ListComponent, ListItemComponent } from "@shared/components/list";
-import { Recipe } from "@shared/models/recipe";
+import { RECIPE_CATEGORIES, Recipe } from "@shared/models/recipe";
 import { ItemsService } from "@shared/services/items.service";
 import { RecipesService } from "@shared/services/recipes.service";
 
@@ -18,6 +18,7 @@ import { RecipesService } from "@shared/services/recipes.service";
                 @for (recipe of elements(); track recipe.id) {
                     <pip-list-item [isActive]="selectedId() === recipe.id" class="flex flex-row justify-between items-center gap-2" (onClick)="select(recipe.id)">
                         <span class="truncate">{{ recipe.label }}</span>
+                        <span class="shrink-0 text-[10px] opacity-50">{{ categoryLabel(recipe) }}</span>
                     </pip-list-item>
                 } @empty {
                     <p class="opacity-60 p-2">NENHUMA RECEITA ENCONTRADA.</p>
@@ -32,6 +33,14 @@ import { RecipesService } from "@shared/services/recipes.service";
                         <input class="field flex-1" type="text" placeholder="NOME" [value]="recipe.label" (change)="patch(recipe.id, { label: text($event) })" />
                         <button type="button" class="px-2 border border-red-500/60 text-red-400 cursor-pointer hover:bg-red-500 hover:text-black" (click)="remove(recipe.id)">✕</button>
                     </div>
+                    <label class="field flex items-center gap-1 w-fit">
+                        <span class="opacity-60">CATEGORIA</span>
+                        <select class="bg-transparent outline-none" (change)="patch(recipe.id, { category: $any($event.target).value })">
+                            @for (cat of categories; track cat.value) {
+                                <option class="bg-black" [value]="cat.value" [selected]="(recipe.category ?? 'other') === cat.value">{{ cat.label }}</option>
+                            }
+                        </select>
+                    </label>
                     <label class="field flex items-center gap-1 w-fit">
                         <span class="opacity-60">ÍCONE (FONT AWESOME)</span>
                         <input class="bg-transparent outline-none w-48" type="text" [value]="recipe.icon" (change)="patch(recipe.id, { icon: text($event) })" />
@@ -105,6 +114,7 @@ export class AdminCraftingComponent {
     private readonly recipesService = inject(RecipesService);
     private readonly itemsService = inject(ItemsService);
 
+    protected readonly categories = RECIPE_CATEGORIES;
     protected readonly search = signal('');
     protected readonly selectedId = signal<string | null>(null);
 
@@ -176,6 +186,10 @@ export class AdminCraftingComponent {
 
     protected removeOutput(recipe: Recipe, itemLabel: string): void {
         this.patch(recipe.id, { outputs: recipe.outputs.filter(entry => entry.itemLabel !== itemLabel) });
+    }
+
+    protected categoryLabel(recipe: Recipe): string {
+        return RECIPE_CATEGORIES.find(c => c.value === (recipe.category ?? 'other'))?.label ?? '';
     }
 
     protected text(event: Event): string {

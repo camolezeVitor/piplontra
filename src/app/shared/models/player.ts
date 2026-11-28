@@ -46,6 +46,8 @@ export interface Player {
     special: Special;
     /** Rank atual de cada perk escolhido (chave = `PerkDef.id`); ausente = rank 0. */
     perkRanks: Record<string, number>;
+    /** Fora da sessão (faltou, saiu da mesa): pula nos turnos e aparece esmaecido. Ausente = ativo. */
+    inactive?: boolean;
 }
 
 /** XP necessário pra sair do `level` atual pro próximo — curva simples, crescente por nível. */

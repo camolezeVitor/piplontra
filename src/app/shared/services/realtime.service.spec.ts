@@ -1,12 +1,14 @@
 import { TestBed } from '@angular/core/testing';
 import { createEmptyGameMap } from '@shared/models/game-map';
+import { createCombatConfig } from '@shared/models/combat';
+import { createTurn } from '@shared/models/turn';
 import { Snapshot } from '@shared/models/user';
 import { RealtimeService } from '@shared/services/realtime.service';
 
 const ME = { id: 'u-a', username: 'ana', nickname: 'Ana', avatar: null, color: '#fff', isMaster: false };
 
 function snapshot(partial: Partial<Snapshot> = {}): Snapshot {
-    return { me: ME, users: [ME], items: [], quests: [], recipes: [], players: [], loot: [], map: createEmptyGameMap(), turn: { playerId: null, round: 1 }, ...partial };
+    return { me: ME, users: [ME], items: [], quests: [], recipes: [], players: [], loot: [], trades: [], map: createEmptyGameMap(), combat: createCombatConfig(), turn: createTurn(), ...partial };
 }
 
 /** Socket falso: só o que o RealtimeService usa pra mandar comandos. */

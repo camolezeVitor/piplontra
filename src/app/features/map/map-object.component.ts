@@ -6,7 +6,7 @@ import { ArmaSelecionadaUsuarioService } from "@shared/services/arma-selecionada
 import { ItemsService } from "@shared/services/items.service";
 import { MapService } from "@shared/services/map.service";
 import { PlayersService } from "@shared/services/players.service";
-import { TurnService } from "@shared/services/turn.service";
+import { CombatService } from "@shared/services/combat.service";
 import { weaponPatternCells } from "./weapon-patterns";
 
 const TILE = 16;
@@ -20,8 +20,6 @@ interface Drag {
     /** Último deslocamento enviado, em tiles — só manda comando quando muda de tile. */
     dx: number;
     dy: number;
-    /** Jogador arrastando o próprio token (id do personagem) — senão é o Mestre arrastando a seleção. */
-    ownPlayerId?: string;
 }
 
 interface HpInfo {
@@ -99,13 +97,14 @@ interface HpInfo {
                 title="Oculto pros jogadores"
             ></i>
         }
-        @if (object().label) {
+        @if (displayLabel(); as label) {
             <span
                 class="absolute top-full mt-0.5 whitespace-nowrap text-[8px] leading-none bg-black/85 text-white px-1 border border-white/40 pointer-events-none"
                 [class.opacity-60]="object().hidden"
                 [style.transform]="labelTransform()"
+                [style.border-color]="object().type === 'player' ? borderColor() : null"
                 style="transform-origin: top center"
-            >{{ object().hidden ? '(oculto) ' : '' }}{{ object().label }}</span>
+            >{{ object().hidden ? '(oculto) ' : '' }}{{ label }}</span>
         }
     </div>
     `,
@@ -118,7 +117,7 @@ export class MapObjectComponent {
     private readonly armaSelecionada = inject(ArmaSelecionadaUsuarioService);
     private readonly items = inject(ItemsService);
     private readonly viewport = inject(PanZoomViewportComponent);
-    private readonly turn = inject(TurnService);
+    private readonly combat = inject(CombatService);
 
     readonly object = input.required<MapObject>();
     protected readonly tile = TILE;
@@ -133,6 +132,9 @@ export class MapObjectComponent {
         if (object.type !== 'player' || !object.playerId) return null;
         return this.players.players().find(p => p.id === object.playerId) ?? null;
     });
+
+    /** Label do objeto; token de player sem label própria mostra o nome do personagem (acompanha se ele for renomeado). */
+    protected readonly displayLabel = computed(() => this.object().label || this.linkedPlayer()?.label || '');
 
     protected readonly hpInfo = computed<HpInfo | null>(() => {
         const object = this.object();
@@ -184,36 +186,26 @@ export class MapObjectComponent {
         return '#ffffff';
     });
 
-    /** Jogador pode arrastar este objeto: é o token do PRÓPRIO personagem e ele pode agir agora (turno). */
-    private readonly canDragOwn = computed(() => {
-        if (this.admin.isAdmin()) return false;
-        // `canAct` já confere que o personagem é do usuário logado (e o turno).
-        return this.turn.canAct(this.linkedPlayer());
-    });
 
     protected readonly squareClasses = computed(() => {
         const object = this.object();
         const border = object.border === 'none' ? '' : object.border === 'dashed' ? 'border border-dashed' : 'border border-solid';
         const fill = object.backgroundImage ? 'bg-cover bg-center' : MAP_OBJECT_TYPE_COLORS[object.type];
         const selected = this.map.isSelected(object.id) ? 'outline outline-2 outline-white outline-offset-1' : '';
-        const cursor = this.admin.isAdmin() || this.canDragOwn() ? (this.drag ? 'cursor-grabbing' : 'cursor-grab') : '';
+        const cursor = this.combat.planning() ? 'cursor-crosshair' : this.admin.isAdmin() ? (this.drag ? 'cursor-grabbing' : 'cursor-grab') : '';
         const hidden = !object.hidden ? '' : selected ? 'opacity-40' : 'opacity-40 outline-dashed outline-1 outline-amber-300';
         return `${border} ${fill} ${selected} ${cursor} ${hidden}`;
     });
 
     protected onPointerDown(event: PointerEvent): void {
         if (event.button !== 0) return;
+        // Ctrl+Shift+clique é pulse, e planejando o turno o clique vira passo do plano —
+        // nos dois casos deixa subir pro viewport mesmo em cima de um objeto.
+        if ((event.ctrlKey || event.metaKey) && event.shiftKey) return;
+        if (this.combat.planning()) return;
+        // Jogador não arrasta token: fora do combate quem move é o Mestre; no combate o movimento é planejado.
+        if (!this.admin.isAdmin()) return;
         const object = this.object();
-
-        if (!this.admin.isAdmin()) {
-            const player = this.linkedPlayer();
-            if (!player || !this.canDragOwn()) return;
-            event.stopPropagation();
-            const startPositions = new Map([[object.id, { x: object.x, y: object.y }]]);
-            this.drag = { pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY, startPositions, dx: 0, dy: 0, ownPlayerId: player.id };
-            (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-            return;
-        }
 
         event.stopPropagation();
 
@@ -248,10 +240,6 @@ export class MapObjectComponent {
         this.drag.dx = dx;
         this.drag.dy = dy;
         const moves = [...this.drag.startPositions].map(([id, start]) => ({ id, x: start.x + dx, y: start.y + dy }));
-        if (this.drag.ownPlayerId) {
-            this.map.dragOwnTo(this.drag.ownPlayerId, moves[0].id, moves[0].x, moves[0].y);
-            return;
-        }
         // Uma prévia local + um comando só pro grupo inteiro (ver `MapService.dragTo`).
         this.map.dragTo(moves);
     }

@@ -1,4 +1,4 @@
-import { Item, Quest, Recipe, RECIPES, createItem, createQuest } from './models';
+import { Item, Quest, Recipe, RECIPES, createItem, createQuest, inferRecipeCategory } from './models';
 import { falloutItems } from './seed-fallout';
 
 /** Catálogo padrão: o original do front + o catálogo estendido de `seed-fallout.ts`. */
@@ -189,5 +189,6 @@ export function seedQuests(): Quest[] {
 }
 
 export function seedRecipes(): Recipe[] {
-    return structuredClone(RECIPES);
+    const items = seedItems();
+    return structuredClone(RECIPES).map(r => ({ ...r, category: r.category ?? inferRecipeCategory(r, items) }));
 }

@@ -1,4 +1,4 @@
-import { Item, Player, State, User, createEmptyGameMap, createPlayer, createTurn } from '../models';
+import { Item, Player, State, User, createCombatConfig, createEmptyGameMap, createPlayer, createTurn } from '../models';
 
 export const master = (o: Partial<User> = {}): User => ({
     id: 'u-master', username: 'mestre', password: '1', nickname: 'Mestre', avatar: null, color: '#ffffff', isMaster: true, ...o,
@@ -26,6 +26,7 @@ export function makeState(o: Partial<State> = {}): State {
         items: [pistol(), knife(), ammo10(), stimpak(), radaway(), helmet(), can(), fan()],
         quests: [],
         loot: [],
+        trades: [],
         recipes: [{
             id: 'r-ammo', label: 'AMMO', icon: '',
             inputs: [{ itemLabel: 'Aluminum Can', quantity: 2 }, { itemLabel: 'Desk Fan', quantity: 1 }],
@@ -33,6 +34,7 @@ export function makeState(o: Partial<State> = {}): State {
         }],
         players: [player()],
         map: createEmptyGameMap(),
+        combat: createCombatConfig(),
         ...o,
     };
 }

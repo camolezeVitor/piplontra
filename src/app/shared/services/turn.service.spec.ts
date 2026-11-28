@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { createPlayer } from '@shared/models/player';
 import { RealtimeService } from '@shared/services/realtime.service';
 import { TurnService } from '@shared/services/turn.service';
+import { createTurn } from '@shared/models/turn';
 
 const ANA = { id: 'u-a', username: 'ana', nickname: 'Ana', avatar: null, color: '#fff', isMaster: false };
 const MESTRE = { ...ANA, id: 'u-m', username: 'mestre', isMaster: true };
@@ -23,7 +24,7 @@ describe('TurnService', () => {
 
     it('applySync de turn atualiza o espelho', () => {
         rt.applySync('turn', { playerId: 'p-b', round: 3 });
-        expect(turn.turn()).toEqual({ playerId: 'p-b', round: 3 });
+        expect(turn.turn()).toEqual({ ...createTurn(), playerId: 'p-b', round: 3 });
         expect(turn.activePlayer()?.label).toBe('Bia');
         expect(turn.active()).toBeTrue();
     });
@@ -37,24 +38,24 @@ describe('TurnService', () => {
 
     it('isMyTurn quando o personagem no turno é do usuário logado', () => {
         rt.me.set(ANA);
-        rt.turn.set({ playerId: 'p-a', round: 1 });
+        rt.turn.set({ ...createTurn(), playerId: 'p-a' });
         expect(turn.isMyTurn()).toBeTrue();
-        rt.turn.set({ playerId: 'p-b', round: 1 });
+        rt.turn.set({ ...createTurn(), playerId: 'p-b' });
         expect(turn.isMyTurn()).toBeFalse();
     });
 
     it('canAct: jogador age no próprio personagem com turnos desligados ou na vez dele', () => {
         rt.me.set(ANA);
         expect(turn.canAct(anaP)).toBeTrue();
-        rt.turn.set({ playerId: 'p-a', round: 1 });
+        rt.turn.set({ ...createTurn(), playerId: 'p-a' });
         expect(turn.canAct(anaP)).toBeTrue();
-        rt.turn.set({ playerId: 'p-b', round: 1 });
+        rt.turn.set({ ...createTurn(), playerId: 'p-b' });
         expect(turn.canAct(anaP)).toBeFalse();
     });
 
     it('canAct: jogador nunca age no personagem dos outros; mestre age sempre', () => {
         rt.me.set(ANA);
-        rt.turn.set({ playerId: 'p-b', round: 1 });
+        rt.turn.set({ ...createTurn(), playerId: 'p-b' });
         expect(turn.canAct(biaP)).toBeFalse();
         expect(turn.canAct(null)).toBeFalse();
         rt.me.set(MESTRE);
@@ -65,11 +66,11 @@ describe('TurnService', () => {
     it('canPass: o mestre passa sempre que há turno; o jogador só o dele', () => {
         rt.me.set(MESTRE);
         expect(turn.canPass()).toBeFalse();
-        rt.turn.set({ playerId: 'p-b', round: 1 });
+        rt.turn.set({ ...createTurn(), playerId: 'p-b' });
         expect(turn.canPass()).toBeTrue();
         rt.me.set(ANA);
         expect(turn.canPass()).toBeFalse();
-        rt.turn.set({ playerId: 'p-a', round: 1 });
+        rt.turn.set({ ...createTurn(), playerId: 'p-a' });
         expect(turn.canPass()).toBeTrue();
     });
 
